@@ -19,6 +19,7 @@ Status: implemented
 - **UI 镜像**：`web.image.tag: "2.58.1"`，覆盖 chart 1.8.0 默认的 `2.56.1`。2.56.1 返回的页面带 `script-src 'strict-dynamic' 'sha256-…'` 的 CSP meta，在 Chrome 158+ 会整页白屏；2.58.1 改为 `script-src 'self' 'sha256-…'`（[release note](https://github.com/temporalio/ui/releases/tag/v2.58.1)）。chart 升级后要确认新的默认 UI 已包含该修复，再删掉这个 pin。
 - **CSRF Cookie**：`web.additionalEnv` 设置 `TEMPORAL_CSRF_COOKIE_INSECURE=true`（配置键 `cors.cookieInsecure`）。UI 通过明文 `http://` 访问，不加这个变量时服务端下发的 `_csrf` 带 `Secure`，浏览器会丢弃它，POST 报 `missing csrf token in request header`。该变量只让 `_csrf` 不再带 `Secure`，是本地开发的降级；前面接上 TLS 后必须删掉。
 - **规模**：`server.replicaCount: 1`（frontend / history / matching / worker 各一个副本），server 容器 requests 100m/256Mi、内存上限 1Gi。Temporal 自身不建 PVC：状态全部落在 PostgreSQL。
+- **连接池**：default / visibility 两个 datastore 的 `maxConns` 为 20 / 15、`maxIdleConns` 为 6 / 4、`maxConnLifetime` 均为 30m。池是每个 server Pod 各建一份；`maxIdleConns` 压到 6 / 4，避免 matching 这类服务把空闲连接堆满（曾观察到单 Pod 占 20 条 idle）；`maxConnLifetime` 统一为 30m。
 
 这是本仓库“只用声明式 YAML、只用 kubectl 自带 Kustomize”约定的**有意例外**，README 与 PROJECT_STRUCTURE 已同步声明：Temporal 的对象不带 `managed-by` 标签，`apply.sh --prune -l managed-by=development` 列举不到它们（不会误删），`helm uninstall` 也不会碰 kustomize 管理的对象。选择 Helm 而不是入库的渲染清单，核心原因是 chart 用 Helm hook 保证建表先于 server 启动，见 [Alternatives considered](#alternatives-considered)。
 
@@ -39,6 +40,8 @@ Status: implemented
 - `kubectl diff -k namespaces/development -n development` 无输出：PostgreSQL 与 Valkey 的既有对象未被改动。
 - `temporal-matching` 首次启动重启 1 次（就绪探针在 gRPC 端口开始监听前失败），随后稳定；属于启动期噪声，与配置无关。
 
+2026-11-29 压低连接池后复核（helm revision 5，`--wait` 升级）：server 的 4 个 Pod 滚动重启后全部 `Running`（web / admintools 未重启），`temporal operator cluster health` 返回 `SERVING`；`temporal-config` 中 default 为 20/6/30m、visibility 为 15/4/30m。升级前 `pg_stat_activity` 里 `temporal` 25 条 idle（matching 一个 Pod 最多占 20 条）+ `temporal_visibility` 2 条，升级后为 14 + 4 条。新 Pod 启动瞬间（20:18:19 UTC）frontend / matching 报过 `no usable database connection found`、history 报过 `shard status unknown`，之后均未复现；PostgreSQL 日志没有 `too many clients`。
+
 ## Alternatives considered
 
 - **`helm template` 渲染成 YAML 提交进仓库，由 kustomize / `apply.sh` 应用**——最贴合仓库现有模型，但 chart 的 schema Job 是 `pre-install` hook、namespace Job 是 `post-install` hook。`kubectl apply` 不认 hook，多资源 apply 又按 Kind 排序（Deployment 先于 Job），server Pod 会在建表前启动并以 CrashLoopBackOff 反复重试，直到 schema Job 完成。要消除这个顺序问题，就得让脚本先单独 apply schema Job、再 apply 其余对象——等于自己实现一遍 hook 编排，`apply.sh` 从“一次 apply + prune”变成多阶段流程；落选。
@@ -55,6 +58,7 @@ Status: implemented
 - Helm 创建的对象不在 `managed-by=development` 的回收边界内：删掉 `temporal-values.yaml` 不会让集群里的 Temporal 消失，必须 `helm uninstall temporal -n development`；反过来 `--prune` 也不会因为渲染结果里没有它们而误删。
 - 升级用 `helm upgrade --install temporal temporal --repo https://go.temporal.io/helm-charts --version <新版本> -n development -f namespaces/development/temporal-values.yaml`；`numHistoryShards` 首装后不可修改。升级会滚动重启所有 server Pod。若数据库被删除，依赖 `pre-install`/`pre-upgrade` 的 schema Job，需要触发一次升级或手动重跑。
 - 本地资源占用：6 个 Deployment（其中 web、admintools 各 1 副本）+ 6 个 Service，实测多占约 1~2Gi 内存；数据不占 PVC，落在已有 PostgreSQL 的 `temporal` / `temporal_visibility` 库里。
+- 连接池上限按 Pod 叠加：4 个 server Pod 的 default 池各 20 条，frontend / history 的 visibility 池各 15 条，最坏约 110 条，超过 PostgreSQL 默认 `max_connections=100` 的可用槽位（约 97）。当前实测约 18 条；若提高并发或副本数，需要同步调 PG 上限或继续下调 `maxConns`。
 - `TEMPORAL_CSRF_COOKIE_INSECURE=true` 让 `_csrf` 在明文 HTTP 下可被同站脚本读取并发送，只适合本机开发；给 UI 接上 TLS/Ingress 后应删除这个 env，否则是无谓的降级。
 - UI 被钉在 `temporalio/ui:2.58.1`：升级 chart 不会自动换成 chart 的新默认版本，每次 chart 升级都要复核这个 pin 能否删掉（见 Decision）。
 - `secrets/dbPassword` 仍是外部依赖：Secret 缺失时 schema Job 与 server Pod 都起不来。轮换 Secret 不会改数据库里既有的密码；要真正轮换，需要同时改 PostgreSQL 里的密码并重启 Temporal Pod。

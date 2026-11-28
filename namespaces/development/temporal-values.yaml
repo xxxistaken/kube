@@ -18,6 +18,9 @@ server:
       visibilityStore: visibility
       numHistoryShards: 512
       datastores:
+          # 连接池是每个 server Pod 各建一份（frontend/history/matching/worker 各 1 副本），
+          # 各池 maxConns 会叠加到 PostgreSQL 的 max_connections（默认 100）上；
+          # 所以 idle 与 lifetime 刻意压低，调大前先复核叠加后的上界。
         default:
           sql:
             createDatabase: true
@@ -30,8 +33,8 @@ server:
             existingSecret: secrets
             secretKey: dbPassword
             maxConns: 20
-            maxIdleConns: 20
-            maxConnLifetime: "1h"
+            maxIdleConns: 6
+            maxConnLifetime: "30m"
         visibility:
           sql:
             createDatabase: true
@@ -43,9 +46,9 @@ server:
             user: faary
             existingSecret: secrets
             secretKey: dbPassword
-            maxConns: 20
-            maxIdleConns: 20
-            maxConnLifetime: "1h"
+            maxConns: 15
+            maxIdleConns: 4
+            maxConnLifetime: "30m"
     namespaces:
       create: true
       namespace:
