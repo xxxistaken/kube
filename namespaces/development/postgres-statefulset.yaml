@@ -23,6 +23,9 @@ spec:
         - name: postgres
           image: postgres:18.7-trixie
           imagePullPolicy: IfNotPresent
+          # 默认 100 条；Temporal 的 4 个 server Pod 各自建连接池，叠加后的
+          # 最坏值约 110，因此提到 200 留出余量。
+          args: ["-c", "max_connections=200"]
           ports:
             - name: postgres
               containerPort: 5432

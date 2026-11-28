@@ -58,7 +58,7 @@ Status: implemented
 - Helm 创建的对象不在 `managed-by=development` 的回收边界内：删掉 `temporal-values.yaml` 不会让集群里的 Temporal 消失，必须 `helm uninstall temporal -n development`；反过来 `--prune` 也不会因为渲染结果里没有它们而误删。
 - 升级用 `helm upgrade --install temporal temporal --repo https://go.temporal.io/helm-charts --version <新版本> -n development -f namespaces/development/temporal-values.yaml`；`numHistoryShards` 首装后不可修改。升级会滚动重启所有 server Pod。若数据库被删除，依赖 `pre-install`/`pre-upgrade` 的 schema Job，需要触发一次升级或手动重跑。
 - 本地资源占用：6 个 Deployment（其中 web、admintools 各 1 副本）+ 6 个 Service，实测多占约 1~2Gi 内存；数据不占 PVC，落在已有 PostgreSQL 的 `temporal` / `temporal_visibility` 库里。
-- 连接池上限按 Pod 叠加：4 个 server Pod 的 default 池各 20 条，frontend / history 的 visibility 池各 15 条，最坏约 110 条，超过 PostgreSQL 默认 `max_connections=100` 的可用槽位（约 97）。当前实测约 18 条；若提高并发或副本数，需要同步调 PG 上限或继续下调 `maxConns`。
+- 连接池上限按 Pod 叠加：4 个 server Pod 的 default 池各 20 条，frontend / history 的 visibility 池各 15 条，最坏约 110 条。PostgreSQL 的 `max_connections` 已从 100 提到 200（见 [PostgreSQL note](2026-11-14-add-development-postgresql.md)），留出余量；当前实测 10~20 条，若再加副本或调大 `maxConns`，仍需复核叠加后的上界。
 - `TEMPORAL_CSRF_COOKIE_INSECURE=true` 让 `_csrf` 在明文 HTTP 下可被同站脚本读取并发送，只适合本机开发；给 UI 接上 TLS/Ingress 后应删除这个 env，否则是无谓的降级。
 - UI 被钉在 `temporalio/ui:2.58.1`：升级 chart 不会自动换成 chart 的新默认版本，每次 chart 升级都要复核这个 pin 能否删掉（见 Decision）。
 - `secrets/dbPassword` 仍是外部依赖：Secret 缺失时 schema Job 与 server Pod 都起不来。轮换 Secret 不会改数据库里既有的密码；要真正轮换，需要同时改 PostgreSQL 里的密码并重启 Temporal Pod。
