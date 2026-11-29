@@ -61,6 +61,32 @@ helm upgrade --install temporal temporal \
 
 集群内按服务名访问：`temporal-frontend:7233`（gRPC）与 `temporal-web:8080`（UI）。本机（OrbStack）能直接解析 `*.svc.cluster.local`，浏览器打开 `http://temporal-web.development.svc.cluster.local:8080` 即可，不需要 port-forward；不在集群网络内的机器再退回 `kubectl -n development port-forward svc/temporal-web 8080:8080`。卸载用 `helm uninstall temporal -n development`：这些对象不带 `managed-by` 标签，`kubectl apply ... --prune` 看不到它们，反过来 `apply.sh` 也不会误删。
 
+### 线上 `faary` 的 Temporal（EKS，values 已就绪，**未安装**）
+
+线上业务（`xxxistaken-agent`）的 Python worker 也要连 Temporal。它的 values 同样入库、同样不经 kustomize：[`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml)，chart `temporal` 1.8.0（appVersion 1.32.2），T1 规格（50 并发用户 × 1 条/分 × 单轮 20s：frontend / history / matching 各 3 副本、server 内置 worker 2 副本、UI 与 admintools 各 1，扩容路径见 note）。这份文件目前只是初始稿：**没有执行过 `helm install`**，安装前只需替换占位符 `<AURORA_WRITER_ENDPOINT>`（库密码已指向同命名空间的 Secret `secrets`），并经用户确认后再执行。
+
+线上环境的事实（用户提供，依据见 [note](.agents/notes/proposed/feature/2026-11-29-add-faary-temporal.md)）：
+
+- **集群**：AWS EKS，region `us-east-1`（口述常写作 `us-east1`，不是合法的 AWS region 名）。
+- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。`faary` 是应用库，Temporal 不碰它。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
+- **连接信息**：都在 `faary` 命名空间的 Secret `secrets` 里：`rdsHost`（writer endpoint，不含端口）、`rdsTemporalPassword`（用户 `temporal`，对前两个库有全部权限）、`rdsFaaryPassword`（应用库）。`rdsHost` 无法被 chart 直接引用，安装时用 `--set ... connectAddr` 注入，不落仓库。
+- **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
+- **网络**：Aurora 安全组要放行 EKS 节点/Pod 网段到 5432；Pod 尽量跨 AZ（values 里配了软约束）。
+- **访问**：前端 `temporal-frontend.faary.svc.cluster.local:7233`（gRPC），UI 走同 release 的 `temporal-web`（ClusterIP）。
+
+安装/升级（chart 版本与 values 都要固定；`HOST` 从 Secret 读，避免把 endpoint 写进仓库）：
+
+```bash
+HOST=$(kubectl -n faary get secret secrets -o jsonpath='{.data.rdsHost}' | base64 -d)
+helm upgrade --install temporal temporal \
+  --repo https://go.temporal.io/helm-charts --version 1.8.0 \
+  -n faary -f namespaces/faary/temporal-values.yaml \
+  --set server.config.persistence.datastores.default.sql.connectAddr="${HOST}:5432" \
+  --set server.config.persistence.datastores.visibility.sql.connectAddr="${HOST}:5432"
+```
+
+chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Job `Completed` 后 server Pod 才会就绪。卸载用 `helm uninstall temporal -n faary`：这些对象不带 `managed-by` 标签，`apply.sh --prune` 既看不到也不会误删它们。
+
 ### 每个命名空间自带的 `apply.sh`
 
 `namespaces/<ns>/apply.sh` 把上面那条命令固化下来，并把“先预演、再确认”设为默认：
@@ -78,7 +104,7 @@ helm upgrade --install temporal temporal \
 ## 约定
 
 - 只用声明式 YAML，`apiVersion` / `kind` 显式书写，缩进 2 空格。
-- 上述约定的唯一例外是 `development` 里的 Temporal：由 Helm release `temporal` 管理（values 在 `namespaces/development/temporal-values.yaml`），不进 `kustomization.yaml`，也不受 `apply.sh` 的 prune 影响；新增类似例外要单独决策并写 note。
+- 上述约定的唯一例外是 Temporal：`development` 与 `faary` 各有一份入库的 Helm values（`namespaces/development/temporal-values.yaml` 已安装；`namespaces/faary/temporal-values.yaml` 只是初始稿，未安装），由 Helm release `temporal` 管理，不进 `kustomization.yaml`，也不受 `apply.sh` 的 prune 影响；新增类似例外要单独决策并写 note。
 - 目录名与其中对象的 `metadata.name` 一致，统一 kebab-case。
 - 一个目录 = 一个可独立 apply 的单元，目录内用 `kustomization.yaml` 的 `resources` 显式列出资源，不依赖隐式加载。
 - 命名空间级对象不写 `metadata.namespace`，由应用方（`-n`、overlay 或 CD 控制器）决定。

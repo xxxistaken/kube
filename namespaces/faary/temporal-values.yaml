@@ -1,0 +1,167 @@
+# Temporal（faary 命名空间 / 线上 AWS EKS）的 Helm values。
+#
+# 这份文件不参与 kustomize：Temporal 由 Helm release `temporal` 管理，
+# 不在 kustomization.yaml 的 resources 里，apply.sh 不创建也不回收它。
+# 决策、容量模型与取舍见 .agents/notes/proposed/feature/2026-11-29-add-faary-temporal.md。
+#
+# 安装/升级（chart 1.8.0 = appVersion 1.32.2）：
+#   HOST=$(kubectl -n faary get secret secrets -o jsonpath='{.data.rdsHost}' | base64 -d)
+#   helm upgrade --install temporal temporal \
+#     --repo https://go.temporal.io/helm-charts --version 1.8.0 \
+#     -n faary -f namespaces/faary/temporal-values.yaml \
+#     --set server.config.persistence.datastores.default.sql.connectAddr="${HOST}:5432" \
+#     --set server.config.persistence.datastores.visibility.sql.connectAddr="${HOST}:5432"
+#
+# 本文件在仓库里保持「未应用」状态：没有执行过 helm install。
+# release 名固定为 temporal：Service 名（temporal-frontend）、Pod 标签
+# （app.kubernetes.io/instance）和 worker 的连接地址都依赖它。
+#
+# 前提（都在集群侧，不由本仓库创建或回收）：
+#   - Secret `secrets`（同命名空间，名字已确认）里有三个键：
+#     `rdsHost`（Aurora writer endpoint，不含端口）、`rdsTemporalPassword`（PostgreSQL
+#     用户 `temporal` 的密码，对 temporal 与 temporal_visibility 两个库都有全部权限）、
+#     `rdsFaaryPassword`（应用库 `faary`，Temporal 不用）。`rdsHost` 无法被 chart 直接引用，
+#     所以 connectAddr 在安装时用上面的 --set 从 Secret 注入，明文不入库。
+#   - Aurora Serverless v2 PostgreSQL 里 `temporal`、`temporal_visibility` 两库已存在
+#     （createDatabase: false），`temporal` 用户有建表与建扩展的权限。
+#   - EKS 节点/Pod 网段到 Aurora 5432 的放行（安全组）。
+#
+# 规格 T1：50 并发用户 × 每人 1 条/分 × 单轮 20s ≈ 4 WFT/s，见 note。
+
+server:
+  # frontend / history / matching / worker 的默认副本数（下面按服务覆盖 history 与 worker）
+  replicaCount: 3
+  # SDK 的 poll 长轮询最长 60s；默认 30s 会在滚动更新时把正在长轮询的 worker 切断
+  terminationGracePeriodSeconds: 60
+
+  config:
+    logLevel: "info"
+    persistence:
+      defaultStore: default
+      visibilityStore: visibility
+      # 装完不可改。T1 只需 128，按 T3/T4 预留 512；chart 默认值，空闲开销很小。
+      numHistoryShards: 512
+      datastores:
+        default:
+          sql:
+            createDatabase: false   # temporal 库已存在，schema job 只建/升级表
+            manageSchema: true
+            pluginName: postgres12
+            databaseName: temporal
+            # 部署时用 --set 从 Secret 的 rdsHost 注入，见文件头
+            connectAddr: "<AURORA_WRITER_ENDPOINT>:5432"
+            connectProtocol: "tcp"
+            user: temporal
+            existingSecret: "secrets"
+            secretKey: rdsTemporalPassword
+            # 连接池是每个 server Pod 各建一份（frontend/history/matching 各 3 副本、
+            # worker 2 副本，共 11 个 Pod），maxConns 叠加后是 Aurora 侧的连接上界
+            # （11 × (15 + 10) ≈ 275）；maxIdleConns 刻意小于 maxConns（否则连接只增
+            # 不减，Aurora 缩到 min ACU 时内存吃紧）。
+            maxConns: 15
+            maxIdleConns: 5
+            maxConnLifetime: "30m"
+            tls:
+              enabled: true
+              # 等价于 sslmode=require：加密但不校验主机名（verify-full 需要挂 RDS CA）
+              enableHostVerification: false
+        visibility:
+          sql:
+            createDatabase: false   # temporal_visibility 已存在（与 default 分开是硬前提）
+            manageSchema: true
+            pluginName: postgres12
+            databaseName: temporal_visibility
+            connectAddr: "<AURORA_WRITER_ENDPOINT>:5432"
+            connectProtocol: "tcp"
+            user: temporal
+            existingSecret: "secrets"
+            secretKey: rdsTemporalPassword
+            maxConns: 10
+            maxIdleConns: 4
+            maxConnLifetime: "30m"
+            tls:
+              enabled: true
+              enableHostVerification: false
+    namespaces:
+      create: true
+      namespace:
+        # Python worker 把 Temporal namespace 硬编码成 default，不能改名
+        - name: default
+          # history 只用于排障（会话本身存 S3）；保留期直接决定 Aurora 存储量
+          retention: "72h"
+
+  # frontend / matching / worker 共用的默认资源；history 单独覆盖
+  # 不给 CPU 加 limit：Temporal 是延迟敏感的 Go 服务，CFS 节流会放大 p99
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+  history:
+    replicaCount: 3
+    # 整体替换（不与上面的 resources 合并），cpu/memory 都要写全。
+    # history 内存随活跃 workflow 与 history 体积增长，1Gi 有 OOM 风险，给到 2Gi。
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        memory: 2Gi
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: temporal
+            app.kubernetes.io/instance: temporal
+            app.kubernetes.io/component: history
+
+  # server 内置的 worker（后台 scanner / visibility 任务），与应用的 Python worker 无关
+  worker:
+    replicaCount: 2
+
+  frontend:
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: temporal
+            app.kubernetes.io/instance: temporal
+            app.kubernetes.io/component: frontend
+
+  matching:
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: temporal
+            app.kubernetes.io/instance: temporal
+            app.kubernetes.io/component: matching
+
+web:
+  enabled: true
+  replicaCount: 1
+  image:
+    # chart 1.8.0 默认 ui 2.56.1：它的 CSP 用 script-src 'strict-dynamic' + sha256，
+    # 在 Chrome 158+ 会整页白屏（CSP 校验失败）。2.58.1 改用 'self' 修复该问题，
+    # 见 https://github.com/temporalio/ui/releases/tag/v2.58.1。升级 chart 时需复核这个 pin。
+    tag: "2.58.1"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  # 不要设置 TEMPORAL_CSRF_COOKIE_INSECURE：那会把 _csrf 的 Secure 去掉，
+  # 只适用于无 TLS 的本地开发（development 单元），线上不能带过来。
+
+admintools:
+  enabled: true   # 排障用：kubectl -n faary exec deploy/temporal-admintools -- temporal ...
