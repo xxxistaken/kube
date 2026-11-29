@@ -29,11 +29,14 @@
 # 规格 T1：50 并发用户 × 每人 1 条/分 × 单轮 20s ≈ 4 WFT/s，见 note。
 
 server:
-  # frontend / history / matching / worker 的默认副本数（下面按服务覆盖 history 与 worker）
-  replicaCount: 3
-  # 每个多副本服务都配 PDB（见各服务下的 podDisruptionBudget）：节点 drain / 滚动维护时
-  # 最多同时少 1 个副本。用 maxUnavailable 而不是 minAvailable——某个副本已经异常时，
-  # minAvailable 会让 drain 一直卡住。单副本的 web / admintools 不配（配了等于禁止驱逐）。
+  # frontend / history / matching / worker 的默认副本数（下面按服务覆盖 history 与 worker）。
+  # 内部测试阶段全部 1 副本：省资源，但任一 Pod 重启/驱逐都会让对应角色短暂不可用。
+  # 对外测试前按 note 的扩容路径调回 3（history 3、worker 2 或 3），那是纯扩容、不重建 Pod。
+  replicaCount: 1
+  # 每个 server 服务都配 PDB（见各服务下的 podDisruptionBudget）：扩到多副本后，
+  # 节点 drain / 滚动维护时最多同时少 1 个副本。用 maxUnavailable 而不是 minAvailable——
+  # 某个副本已经异常时，minAvailable 会让 drain 一直卡住。1 副本阶段 PDB 没有实际保护作用，
+  # 但保留它，扩副本后立即生效。web / admintools 不配（1 副本配了等于禁止驱逐）。
   # SDK 的 poll 长轮询最长 60s；默认 30s 会在滚动更新时把正在长轮询的 worker 切断
   terminationGracePeriodSeconds: 60
 
@@ -57,10 +60,10 @@ server:
             user: temporal
             existingSecret: "secrets"
             secretKey: rdsTemporalPassword
-            # 连接池是每个 server Pod 各建一份（frontend/history/matching 各 3 副本、
-            # worker 2 副本，共 11 个 Pod），maxConns 叠加后是 Aurora 侧的连接上界
-            # （11 × (15 + 10) ≈ 275）；maxIdleConns 刻意小于 maxConns（否则连接只增
-            # 不减，Aurora 缩到 min ACU 时内存吃紧）。
+            # 连接池是每个 server Pod 各建一份（当前 4 个 server Pod：frontend/history/
+            # matching/worker 各 1 副本），maxConns 叠加后是 Aurora 侧的连接上界
+            # （4 × (15 + 10) ≈ 100；扩回 3/3/3/2 后约 275）；maxIdleConns 刻意小于
+            # maxConns（否则连接只增不减，Aurora 缩到 min ACU 时内存吃紧）。
             maxConns: 15
             maxIdleConns: 5
             maxConnLifetime: "30m"
@@ -103,7 +106,7 @@ server:
       memory: 1Gi
 
   history:
-    replicaCount: 3
+    replicaCount: 1
     podDisruptionBudget:
       maxUnavailable: 1
     # 整体替换（不与上面的 resources 合并），cpu/memory 都要写全。
@@ -126,7 +129,7 @@ server:
 
   # server 内置的 worker（后台 scanner / visibility 任务），与应用的 Python worker 无关
   worker:
-    replicaCount: 2
+    replicaCount: 1
     podDisruptionBudget:
       maxUnavailable: 1
 

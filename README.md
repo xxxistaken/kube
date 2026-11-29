@@ -63,7 +63,7 @@ helm upgrade --install temporal temporal \
 
 ### 线上 `faary` 的 Temporal（EKS，values 已就绪，**未安装**）
 
-线上业务（`xxxistaken-agent`）的 Python worker 也要连 Temporal。它的 values 同样入库、同样不经 kustomize：[`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml)，chart `temporal` 1.8.0（appVersion 1.32.2），T1 规格（50 并发用户 × 1 条/分 × 单轮 20s：frontend / history / matching 各 3 副本、server 内置 worker 2 副本、UI 与 admintools 各 1，多副本服务各配 PDB `maxUnavailable: 1`，扩容路径见 note）。这份文件目前只是初始稿：**没有执行过 `helm install`**，安装前只需替换占位符 `<AURORA_WRITER_ENDPOINT>`（库密码已指向同命名空间的 Secret `secrets`），并经用户确认后再执行。
+线上业务（`xxxistaken-agent`）的 Python worker 也要连 Temporal。它的 values 同样入库、同样不经 kustomize：[`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml)，chart `temporal` 1.8.0（appVersion 1.32.2），T1 规格（50 并发用户 × 1 条/分 × 单轮 20s）。**内部测试阶段全部 1 副本**（frontend / history / matching / worker / web），PDB `maxUnavailable: 1` 已配好、扩副本后生效；对外测试前按 note 扩回 3 / 3 / 2，扩容只改 `replicas`、不重建已有 Pod。这份文件目前只是初始稿：**没有执行过 `helm install`**，安装前只需替换占位符 `<AURORA_WRITER_ENDPOINT>`（库密码已指向同命名空间的 Secret `secrets`），并经用户确认后再执行。
 
 线上环境的事实（用户提供，依据见 [note](.agents/notes/proposed/feature/2026-11-29-add-faary-temporal.md)）：
 
