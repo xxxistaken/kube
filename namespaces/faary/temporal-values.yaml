@@ -9,8 +9,10 @@
 #     --repo https://go.temporal.io/helm-charts --version 1.8.0 \
 #     -n faary -f namespaces/faary/temporal-values.yaml
 #
-# Aurora writer endpoint 已按用户要求明文写进下面的 connectAddr（见 note 的
-# 「更新 2026-11-29」一节）；密码仍只来自 Secret。
+# Aurora 的**集群 writer endpoint**（`prod-1.cluster-…`，故障切换后自动指向新 writer）
+# 已按用户要求明文写进下面的 connectAddr（见 note 的「更新 2026-11-29」一节）。
+# 不要换成实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后会变成
+# reader，写入会失败。密码仍只来自 Secret。
 #
 # 本文件在仓库里保持「未应用」状态：没有执行过 helm install。
 # release 名固定为 temporal：Service 名（temporal-frontend）、Pod 标签
@@ -18,7 +20,7 @@
 #
 # 前提（都在集群侧，不由本仓库创建或回收）：
 #   - Secret `secrets`（同命名空间，名字已确认）里有三个键：
-#     `rdsHost`（Aurora writer endpoint，不含端口，供应用读取）、`rdsTemporalPassword`
+#     `rdsHost`（Aurora 集群 writer endpoint，不含端口，供应用读取）、`rdsTemporalPassword`
 #     （PostgreSQL 用户 `temporal` 的密码，对 temporal 与 temporal_visibility 两个库都有
 #     全部权限）、`rdsFaaryPassword`（应用库 `faary`，Temporal 不用）。Temporal 的
 #     connectAddr 已直接写在下方 values 里，不再需要安装时从 Secret 注入。
@@ -55,7 +57,7 @@ server:
             pluginName: postgres12
             databaseName: temporal
             # 明文入库（用户要求）；Aurora 换实例时同步改这里
-            connectAddr: "prod-1-instance-1.c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432"
+            connectAddr: "prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432"
             connectProtocol: "tcp"
             user: temporal
             existingSecret: "secrets"
@@ -77,7 +79,7 @@ server:
             manageSchema: true
             pluginName: postgres12
             databaseName: temporal_visibility
-            connectAddr: "prod-1-instance-1.c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432"
+            connectAddr: "prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432"
             connectProtocol: "tcp"
             user: temporal
             existingSecret: "secrets"
