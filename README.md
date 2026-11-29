@@ -72,7 +72,7 @@ helm upgrade --install temporal temporal \
 - **连接信息**：都在 `faary` 命名空间的 Secret `secrets` 里：`rdsHost`（writer endpoint，不含端口）、`rdsTemporalPassword`（用户 `temporal`，对前两个库有全部权限）、`rdsFaaryPassword`（应用库）。`rdsHost` 无法被 chart 直接引用，安装时用 `--set ... connectAddr` 注入，不落仓库。
 - **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
 - **网络**：Aurora 安全组要放行 EKS 节点/Pod 网段到 5432；Pod 尽量跨 AZ（values 里配了软约束）。
-- **访问**：前端 `temporal-frontend.faary.svc.cluster.local:7233`（gRPC），UI 走同 release 的 `temporal-web`（ClusterIP）。
+- **访问**：前端 `temporal-frontend.faary.svc.cluster.local:7233`（gRPC），UI 走同 release 的 `temporal-web`（ClusterIP）。UI 的对外域名是 `temporal.faary.ai`，由下面的 `cloudflare` 单元与 Cloudflare Access 提供入口。
 
 安装/升级（chart 版本与 values 都要固定；`HOST` 从 Secret 读，避免把 endpoint 写进仓库）：
 
@@ -87,6 +87,23 @@ helm upgrade --install temporal temporal \
 
 chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Job `Completed` 后 server Pod 才会就绪。卸载用 `helm uninstall temporal -n faary`：这些对象不带 `managed-by` 标签，`apply.sh --prune` 既看不到也不会误删它们。
 
+### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
+
+`namespaces/cloudflare/` 是独立单元（`managed-by: cloudflare`、独立 `apply.sh`），只放 Cloudflare Tunnel 的 connector：`cloudflared` Deployment 2 副本（ServiceAccount 不挂 token、PDB `minAvailable: 1`、尽量跨 AZ），出站连到 Cloudflare 边缘，把 `https://temporal.faary.ai` 转发到 `temporal-web.faary.svc.cluster.local:8080`。集群侧不需要 Ingress Controller、不需要公网 IP、不开入站安全组；TLS 与登录（Cloudflare Access）都在 Cloudflare。
+
+- **token**：本单元引用同命名空间 Secret **`cf-tunnel-token`** 的 `token` 键。Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以叫不了 `cfTunnelToken`。Secret 由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里：
+
+  ```bash
+  kubectl create namespace cloudflare   # 或先跑 ./namespaces/cloudflare/apply.sh
+  kubectl -n cloudflare create secret generic cf-tunnel-token --from-literal=token='<tunnel token>'
+  ```
+
+- **Cloudflare 侧**（控制台，以后可换 Terraform）：Zero Trust → Networks → Tunnels 建 tunnel → Public Hostname `temporal.faary.ai` → `HTTP http://temporal-web.faary.svc.cluster.local:8080` → Access 建 Self-hosted 应用 + Allow 策略（2~5 个开发者邮箱）+ 登录方式启用 One-time PIN。
+- **访问链**：浏览器 → Cloudflare（Access 登录）→ cloudflared（出站隧道）→ ClusterIP。`temporal-web` 自身不配 auth、不开 `web.ingress`；`faary` 里的 [NetworkPolicy](namespaces/faary/temporal-web-networkpolicy.yaml) 只允许 `cloudflare` 命名空间访问 8080 端口。
+- **代价/前提**：`faary.ai` 的 zone 必须已托管在 Cloudflare；节点要能出网（NAT Gateway，TCP/UDP 7844、TCP 443 回退）；流量在 Cloudflare 边缘解密，UI 里的 workflow history（含会话内容）会经过第三方；Cloudflare 故障时 UI 不可达。
+
+细节与取舍见 [note](.agents/notes/proposed/feature/2026-11-29-add-cloudflare-tunnel.md)。
+
 ### 每个命名空间自带的 `apply.sh`
 
 `namespaces/<ns>/apply.sh` 把上面那条命令固化下来，并把“先预演、再确认”设为默认：
@@ -99,7 +116,18 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 命名空间名由脚本所在目录决定，不需要参数，也没有 `-n` 覆盖入口。执行前它会校验 `kustomization.yaml` 的 `managed-by` 值等于目录名，再以 `-n <ns>` 应用：否则单元里的工作负载会落到 kubectl 的默认命名空间，prune 也不会在该命名空间里列举对象。`--` 之后的参数原样透传给 `kubectl apply`。
 
-脚本里的 `prune_allowlist` 声明本单元的回收类型（起步为 `core/v1/Namespace`；`development` 已按实际资源补上 `core/v1/Service` 与 `apps/v1/StatefulSet`），kubectl 只按它列举、只回收这些类型。**这个列表只增不减**：开发者 pull 到新脚本时，他本地集群里仍有由旧版清单创建的对象，删掉某个类型会让这些对象再也无法被回收。新增类型时往对应单元的列表里加；通过 `--` 透传的 `--prune-allowlist` 是追加，不会替换脚本里的列表。
+脚本里的 `prune_allowlist` 声明本单元的回收类型（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`），kubectl 只按它列举、只回收这些类型。**这个列表只增不减**：开发者 pull 到新脚本时，他本地集群里仍有由旧版清单创建的对象，删掉某个类型会让这些对象再也无法被回收。新增类型时往对应单元的列表里加；通过 `--` 透传的 `--prune-allowlist` 是追加，不会替换脚本里的列表。
+
+## 应用边界（非 `development` 不自动 apply）
+
+**只有 `development` 单元可以在自动流程 / 无人值守的情况下 apply。** 涉及任何非 `development` 命名空间（当前 `faary`、`cloudflare`）的对象都不得自动 apply：
+
+- 它们依赖线上环境与集群外的东西（Aurora、Secret `secrets` / `cf-tunnel-token`、Cloudflare tunnel、域名与证书），依赖没就绪时 apply 只会把半成品写进线上；
+- agent / CI / 脚本都不执行 `kubectl apply -k namespaces/<ns>` 或 `apply.sh --yes`，只由人在明确要求后确认执行；`faary` 与 `cloudflare` 的 `apply.sh` 运行时会打印这条提示；
+- 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`helm template` 可以随时跑；
+- `faary` 的 Temporal 由 Helm 管理，`helm upgrade --install` 同属线上操作，按同一规则只给命令、等人工执行。
+
+`development` 例外是因为它的依赖（PostgreSQL、Valkey、Temporal）全在同一单元内，不依赖任何线上环境。决策记录：[note](.agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md)。
 
 ## 约定
 

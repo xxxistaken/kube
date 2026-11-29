@@ -1,0 +1,26 @@
+# 只允许 cloudflare 命名空间的 cloudflared 访问 Temporal Web UI。
+#
+# - `kubernetes.io/metadata.name` 是 Kubernetes 1.21+ 自动打在 Namespace 上的标签；
+# - 节点发起的流量（kubelet 探针、kubectl port-forward）按 NetworkPolicy 语义始终允许，
+#   所以本策略不会挡住探针和本机排障；
+# - 只有在 VPC CNI 开启 network policy 后才会真正生效（默认关闭，未开启时该策略被忽略）。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: temporal-web-allow-cloudflared
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+      app.kubernetes.io/instance: temporal
+      app.kubernetes.io/component: web
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflare
+      ports:
+        - protocol: TCP
+          port: 8080

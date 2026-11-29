@@ -3,6 +3,9 @@
 #   kubectl apply -k <本目录> -n <ns> --prune -l managed-by=<ns> --prune-allowlist=...
 #
 # 默认先跑一次 server dry-run 预演（会列出将被 prune 的对象），确认后才真正执行。
+#
+# 注意：本单元属于线上环境（非 development），不要在自动流程里执行——
+# 见 .agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md。
 
 set -euo pipefail
 
@@ -86,8 +89,8 @@ label_value=$(sed -n 's/^[[:space:]]*managed-by:[[:space:]]*\([^[:space:]#]*\).*
 [ "$label_value" = "$ns" ] ||
   die "managed-by 值是 $label_value，与目录名 $ns 不一致：prune 会匹配不到本目录的对象"
 
-# --prune 的目标类型，只列本单元【实际声明】的类型。当前目录只声明了 Namespace 对象，
-# 所以这里只有 core/v1/Namespace。
+# --prune 的目标类型，只列本单元【实际声明】的类型：Namespace 与 NetworkPolicy。
+# （Temporal 由 Helm 管理，不在 kustomize 渲染结果里，所以不需要它的类型。）
 #
 # 列表只增不减：
 #   - 新增资源类型时，把对应 <group>/<version>/<Kind> 加进来，否则该类型的对象
@@ -97,12 +100,14 @@ label_value=$(sed -n 's/^[[:space:]]*managed-by:[[:space:]]*\([^[:space:]#]*\).*
 #     由旧版清单创建的对象仍需被 prune，删行会让它们永远留在集群里。
 prune_allowlist=(
   core/v1/Namespace
+  networking.k8s.io/v1/NetworkPolicy
 )
 
 context=$(kubectl config current-context 2>/dev/null || true)
 printf '命名空间:   %s\n' "$ns"
 printf '目录:       %s\n' "$unit_dir"
 printf '集群上下文: %s\n' "${context:-<未设置，由 kubectl 默认规则决定>}"
+printf '提示:       本单元属于线上环境，只能由人确认后应用（非 development 不自动 apply）。\n'
 
 selector="managed-by=$ns"
 kubectl_args=(apply -k "$unit_dir" --namespace "$ns" --prune -l "$selector")

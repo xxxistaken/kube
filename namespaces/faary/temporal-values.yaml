@@ -160,6 +160,9 @@ web:
     limits:
       memory: 512Mi
 
+  # UI 的对外访问由 namespaces/cloudflare/ 的 cloudflared + Cloudflare Access 负责：
+  # 这里不开 web.ingress，也不设 TEMPORAL_AUTH_*（否则会变成两层登录）。
+  #
   # 不要设置 TEMPORAL_CSRF_COOKIE_INSECURE：那会把 _csrf 的 Secure 去掉，
   # 只适用于无 TLS 的本地开发（development 单元），线上不能带过来。
 

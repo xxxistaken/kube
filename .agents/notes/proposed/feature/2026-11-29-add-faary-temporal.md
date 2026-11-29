@@ -25,6 +25,7 @@ Status: proposed
 - **密码与主机**：密码用 `existingSecret` / `secretKey: rdsTemporalPassword`，chart 只渲染成 `secretKeyRef`（`TEMPORAL_DEFAULT_STORE_PASSWORD` / `TEMPORAL_VISIBILITY_STORE_PASSWORD`），ConfigMap 里是 `{{ env ... }}` 占位，明文不入库。`existingSecret` 指向同命名空间的 Secret `secrets`（名字已确认）；`connectAddr` 里的 `<AURORA_WRITER_ENDPOINT>` 是唯一的占位符：`rdsHost` 无法被 chart 直接引用，安装时用 `--set server.config.persistence.datastores.{default,visibility}.sql.connectAddr="${HOST}:5432"` 从该 Secret 注入。
 - **frontend 不开 TLS**：Python worker 侧 `Client.connect(...)` 没有 TLS 参数，frontend 一旦启用 mTLS/TLS 就连不上（需要改代码）。server 内部通信（`server.tls.internode`）可以另行开启，不影响 worker。
 - **UI**：`web.replicaCount: 1`，`web.image.tag: "2.58.1"`（沿用 development 的 pin：chart 默认的 2.56.1 在 Chrome 158+ 因 CSP 整页白屏，理由见 [development Temporal note](../../implemented/feature/2026-11-24-add-development-temporal.md)）。**不带** development 的 `TEMPORAL_CSRF_COOKIE_INSECURE=true`——那是无 TLS 本地开发的降级。
+- **UI 的对外访问**：不在 chart 里开 `web.ingress`，也不设 `TEMPORAL_AUTH_*`；`temporal.faary.ai` 由 `namespaces/cloudflare/` 的 cloudflared 隧道 + Cloudflare Access 提供（见 [cloudflare tunnel note](2026-11-29-add-cloudflare-tunnel.md)）。Access 只保护浏览器入口，frontend 的 gRPC 仍然匿名。
 - **排障**：`admintools.enabled: true`，再用 `kubectl -n faary exec deploy/temporal-admintools -- temporal ...`。
 - **跨 AZ**：frontend / history / matching 各配一条 `topologySpreadConstraints`（`topology.kubernetes.io/zone`、`maxSkew: 1`、`whenUnsatisfiable: ScheduleAnyway`，selector 匹配自带 Pod 标签）。用软约束：不知道线上节点组跨几个 AZ，硬约束可能在节点不足时让 Pod 一直 Pending。
 

@@ -11,3 +11,4 @@ labels:
 
 resources:
   - namespace.yaml
+  - temporal-web-networkpolicy.yaml

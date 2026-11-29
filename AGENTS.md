@@ -4,6 +4,13 @@
 
 `.agents/notes/` 维护本工作区的 agents notes (决策/提案记录), 规则见 `.agents/notes/README.md`. 每个非平凡变更必须在同一变更中新增或更新至少一份 note (行为/架构/跨包约定/流程工具/测试策略/存储协议配置格式变更均属非平凡).
 
+## 应用边界（重要）
+
+- **只有 `development` 单元允许在自动流程中 `apply`**：它的依赖（PostgreSQL、Valkey、Temporal）都在单元内，不依赖任何线上环境。
+- **任何涉及非 `development` 命名空间（当前 `faary`、`cloudflare`，以及以后新增的单元）的对象都不得自动 apply**：它们依赖集群外的东西（Aurora、Secret `secrets` / `cf-tunnel-token`、Cloudflare tunnel、域名与证书），必须由人确认后执行。不要执行 `kubectl apply -k namespaces/<ns>`，也不要执行 `namespaces/<ns>/apply.sh --yes`，更不要把这类单元接进任何自动化流程。
+- 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`helm template` 随时可以跑，用来验证配置。
+- 同理，给 `faary` 装/升级 Temporal 的 `helm upgrade --install` 也属于线上操作，只交付命令，由人确认后执行。
+
 ## git commit 署名
 
 agent 创建 commit 时, 必须以 co-author trailer 标注**自己的**身份; 多个 agent 参与同一次提交时, 每个 agent 各写一行:
