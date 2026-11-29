@@ -91,7 +91,7 @@ label_value=$(sed -n 's/^[[:space:]]*managed-by:[[:space:]]*\([^[:space:]#]*\).*
 
 # --prune 的目标类型，只列本单元【实际声明】的类型：Namespace、ServiceAccount、
 # Deployment、PodDisruptionBudget。
-# 不列 Secret：tunnel token 所在的 `cf-tunnel-token` 由人在集群侧创建，不归本单元管理。
+# 不列 Secret：tunnel token 所在的 `secrets` 由人在集群侧创建，不归本单元管理。
 #
 # 列表只增不减：
 #   - 新增资源类型时，把对应 <group>/<version>/<Kind> 加进来，否则该类型的对象

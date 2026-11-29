@@ -91,11 +91,11 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 `namespaces/cloudflare/` 是独立单元（`managed-by: cloudflare`、独立 `apply.sh`），只放 Cloudflare Tunnel 的 connector：`cloudflared` Deployment 2 副本（ServiceAccount 不挂 token、PDB `minAvailable: 1`、尽量跨 AZ），出站连到 Cloudflare 边缘，把 `https://temporal.faary.ai` 转发到 `temporal-web.faary.svc.cluster.local:8080`。集群侧不需要 Ingress Controller、不需要公网 IP、不开入站安全组；TLS 与登录（Cloudflare Access）都在 Cloudflare。
 
-- **token**：本单元引用同命名空间 Secret **`cf-tunnel-token`** 的 `token` 键。Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以叫不了 `cfTunnelToken`。Secret 由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里：
+- **token**：本单元引用同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键（Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间里各自独立的 Secret）。它由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里：
 
   ```bash
   kubectl create namespace cloudflare   # 或先跑 ./namespaces/cloudflare/apply.sh
-  kubectl -n cloudflare create secret generic cf-tunnel-token --from-literal=token='<tunnel token>'
+  kubectl -n cloudflare create secret generic secrets --from-literal=cfTunnelToken='<tunnel token>'
   ```
 
 - **Cloudflare 侧**（控制台，以后可换 Terraform）：Zero Trust → Networks → Tunnels 建 tunnel → Public Hostname `temporal.faary.ai` → `HTTP http://temporal-web.faary.svc.cluster.local:8080` → Access 建 Self-hosted 应用 + Allow 策略（2~5 个开发者邮箱）+ 登录方式启用 One-time PIN。
@@ -122,7 +122,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 **只有 `development` 单元可以在自动流程 / 无人值守的情况下 apply。** 涉及任何非 `development` 命名空间（当前 `faary`、`cloudflare`）的对象都不得自动 apply：
 
-- 它们依赖线上环境与集群外的东西（Aurora、Secret `secrets` / `cf-tunnel-token`、Cloudflare tunnel、域名与证书），依赖没就绪时 apply 只会把半成品写进线上；
+- 它们依赖线上环境与集群外的东西（Aurora、两个命名空间各自的 Secret `secrets`、Cloudflare tunnel、域名与证书），依赖没就绪时 apply 只会把半成品写进线上；
 - agent / CI / 脚本都不执行 `kubectl apply -k namespaces/<ns>` 或 `apply.sh --yes`，只由人在明确要求后确认执行；`faary` 与 `cloudflare` 的 `apply.sh` 运行时会打印这条提示；
 - 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`helm template` 可以随时跑；
 - `faary` 的 Temporal 由 Helm 管理，`helm upgrade --install` 同属线上操作，按同一规则只给命令、等人工执行。

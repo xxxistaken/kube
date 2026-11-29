@@ -14,7 +14,7 @@ Status: proposed
 
 新增独立单元 `namespaces/cloudflare/`（`managed-by: cloudflare`、独立 `apply.sh`），只跑 Cloudflare Tunnel 的 connector：
 
-- `cloudflared` Deployment **2 副本**，remotely-managed tunnel：`TUNNEL_TOKEN` 取自同命名空间 Secret **`cf-tunnel-token`** 的 `token` 键。Secret 由人在集群侧创建（Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以不能叫 `cfTunnelToken`），不归本单元创建或回收，也不进 `prune_allowlist`。
+- `cloudflared` Deployment **2 副本**，remotely-managed tunnel：`TUNNEL_TOKEN` 取自同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键。Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间各自独立的 Secret。它由人在集群侧创建，不归本单元创建或回收，也不进 `prune_allowlist`。
 - 镜像固定在 `cloudflare/cloudflared:2026.11.2`；参数 `tunnel --no-autoupdate --metrics 0.0.0.0:2000 run`；`/ready`（2000 端口）用作 liveness/readiness——只有连上边缘才返回 200。
 - ServiceAccount `cloudflared` 且 `automountServiceAccountToken: false`；PodDisruptionBudget `minAvailable: 1`；跨 AZ 软约束；容器 `readOnlyRootFilesystem: true`、drop all capabilities、`runAsNonRoot`。
 - 集群侧**不需要** Ingress Controller、公网 IP，也不改入站安全组：唯一的出站目标是 Cloudflare 边缘（TCP/UDP 7844、TCP 443 回退），要求节点有 NAT 出网。
@@ -51,6 +51,6 @@ Status: proposed
 - **Cloudflare 成为唯一入口**：Cloudflare 故障或 tunnel 断开时 UI 不可达。作为内部管理面可接受，但不能让任何业务关键路径依赖它。
 - **数据过第三方**：workflow history 含会话内容，选型前提是与 Cloudflare 的信任/合规关系。
 - **没有 IaC**：tunnel/Access/DNS 目前只能在 Cloudflare 控制台手工创建，存在漂移；以后可引入 Terraform（`cloudflare_zero_trust_tunnel_cloudflared*`、`cloudflare_record`、`cloudflare_zero_trust_access_*`）。
-- **`cf-tunnel-token` 是硬依赖**：Secret 或 key 缺失时 connector CrashLoop（只影响 UI，不影响 Temporal server 与 worker）。
+- **`secrets/cfTunnelToken` 是硬依赖**：Secret 或 key 缺失时 connector CrashLoop（只影响 UI，不影响 Temporal server 与 worker）。
 - **Cloudflare 的 100 秒请求超时与大小限制**：Temporal UI 正常使用远低于；超大 history 页面可能受限，用 API 分页兜底。
 - **NetworkPolicy 是否生效取决于 CNI**：未开启 VPC CNI network policy 时策略是 inert 的，安全边界仍靠 ClusterIP + Access；开启后要重新验证探针与 port-forward。

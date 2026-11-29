@@ -2,8 +2,8 @@
 # https://temporal.faary.ai 转发到 temporal-web.faary.svc.cluster.local:8080。
 # 路由（Public Hostname）与登录（Access）都在 Cloudflare 侧配置，不在本文件里。
 #
-# 前提：同命名空间存在 Secret `cf-tunnel-token`，键 `token` 的值是 tunnel token。
-# Secret 名只能是 DNS-1123 的小写形式，所以不叫 `cfTunnelToken`。
+# 前提：同命名空间存在 Secret `secrets`，键 `cfTunnelToken` 的值是 tunnel token。
+# Secret 名只能是 DNS-1123 的小写形式，所以 token 放在 key 里（key 允许 camelCase）。
 # 该 Secret 由人在集群侧创建，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
@@ -53,8 +53,8 @@ spec:
             - name: TUNNEL_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: cf-tunnel-token
-                  key: token
+                  name: secrets
+                  key: cfTunnelToken
           ports:
             - name: metrics
               containerPort: 2000
