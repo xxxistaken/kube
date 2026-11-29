@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# 应用本命名空间单元（本脚本所在目录），并按 managed-by=<ns> 回收已从仓库删除的对象：
-#   kubectl apply -k <本目录> -n <ns> --prune -l managed-by=<ns> --prune-allowlist=...
+# 应用本命名空间单元（本脚本所在目录）：
+#   kubectl apply -k <本目录> -n <ns>
 #
-# 默认先跑一次 server dry-run 预演（会列出将被 prune 的对象），确认后才真正执行。
+# 默认只 apply，不删除任何对象：不再使用 kubectl 的 --prune。--prune 会把
+# “配置里已经没有、但集群里仍带 managed-by=<ns> 标签”的对象直接删掉，对线上
+# 资源、以及手工在集群里创建的资源都过于激进。
+#
+# 需要确认“哪些对象已经不在配置里”时用 --list-prune：只列出候选（按
+# managed-by=<ns> 标签与脚本里的 prune_allowlist 圈定类型），不应用、不删除；
+# 删不删、删哪个由人确认后手工 kubectl delete。
+#
+# 默认先跑一次 server dry-run 预演（只读），确认后才真正 apply。
 #
 # 注意：本单元属于线上环境（非 development），不要在自动流程里执行——
 # 见 .agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md。
@@ -13,17 +21,22 @@ usage() {
   cat <<'EOF'
 用法: ./namespaces/<ns>/apply.sh [选项] [-- <额外的 kubectl apply 参数>]
 
-应用本目录的 Kustomization 到命名空间 <ns>（由脚本所在目录决定），
-并按 managed-by=<ns> 回收已从仓库删除的对象。
+应用本目录的 Kustomization 到命名空间 <ns>（由脚本所在目录决定）。脚本只做
+apply，不删除任何对象。
 
 选项:
   -y, --yes       不做确认，直接应用（脚本 / CI 用）
       --dry-run   只做 server dry-run 预演，不修改任何对象
+      --list-prune
+                  只列出「不在本次渲染结果里、但集群里仍带 managed-by=<ns>
+                  标签」的对象（类型限于脚本里的 prune_allowlist），不应用、
+                  不删除
   -h, --help      显示本帮助
 
 示例:
   ./namespaces/cloudflare/apply.sh
   ./namespaces/cloudflare/apply.sh --dry-run
+  ./namespaces/cloudflare/apply.sh --list-prune
   ./namespaces/cloudflare/apply.sh --yes -- --force-conflicts
 EOF
 }
@@ -33,8 +46,48 @@ die() {
   exit 1
 }
 
+# 列出回收候选：带 managed-by 标签、类型在 prune_allowlist 内、但不在本次
+# kustomize 渲染结果里的对象。只读，不删除。
+list_prune_candidates() {
+  local kind_list=""
+  local kind
+  local resource
+
+  # 本次渲染结果里的对象名（kubectl -o name 格式，如 deployment.apps/foo）。
+  if [ -n "$(kubectl kustomize "$unit_dir")" ]; then
+    kubectl kustomize "$unit_dir" |
+      kubectl create --dry-run=client -f - -o name >"$list_prune_tmpdir/rendered"
+  else
+    : >"$list_prune_tmpdir/rendered"
+  fi
+
+  # 集群里带标签、类型在 allowlist 内的对象。Namespace 是集群级，-n 对它无效。
+  for resource in "${prune_allowlist[@]}"; do
+    kind="${resource##*/}"
+    kind_list="${kind_list:+$kind_list,}$kind"
+  done
+  # 多个类型必须用逗号合成一个参数；分开传会被 kubectl 当成“类型 + 名字”。
+  kubectl get "$kind_list" -n "$ns" -l "$selector" -o name >"$list_prune_tmpdir/existing"
+
+  LC_ALL=C sort -u "$list_prune_tmpdir/rendered" -o "$list_prune_tmpdir/rendered"
+  LC_ALL=C sort -u "$list_prune_tmpdir/existing" -o "$list_prune_tmpdir/existing"
+  comm -13 "$list_prune_tmpdir/rendered" "$list_prune_tmpdir/existing" >"$list_prune_tmpdir/candidates"
+
+  printf '\n== 回收候选（仅列出，不删除）==\n'
+  printf '条件: 带 %s 标签、类型在 prune_allowlist 内、且不在本次渲染结果中。\n\n' "$selector"
+  if [ ! -s "$list_prune_tmpdir/candidates" ]; then
+    printf '没有候选。\n'
+    return 0
+  fi
+  sed 's/^/  /' "$list_prune_tmpdir/candidates"
+  printf '\n以上对象本脚本不会删除。确认不再需要后手工删除，例如：\n'
+  printf '  kubectl -n %s delete <上面列出的对象>\n' "$ns"
+  printf '（Namespace 是集群级对象，删除时去掉 -n。）\n'
+}
+
 assume_yes=false
 preview_only=false
+list_prune=false
 extra=()
 
 while [ $# -gt 0 ]; do
@@ -49,6 +102,10 @@ while [ $# -gt 0 ]; do
       ;;
     --dry-run)
       preview_only=true
+      shift
+      ;;
+    --list-prune)
+      list_prune=true
       shift
       ;;
     --)
@@ -87,18 +144,13 @@ label_value=$(sed -n 's/^[[:space:]]*managed-by:[[:space:]]*\([^[:space:]#]*\).*
 [ -n "$label_value" ] ||
   die "$ns/kustomization.yaml 里没有 labels 转换器声明的 managed-by 标签"
 [ "$label_value" = "$ns" ] ||
-  die "managed-by 值是 $label_value，与目录名 $ns 不一致：prune 会匹配不到本目录的对象"
+  die "managed-by 值是 $label_value，与目录名 $ns 不一致：--list-prune 会匹配不到本目录的对象"
 
-# --prune 的目标类型，只列本单元【实际声明】的类型：Namespace、ServiceAccount、
-# Deployment、PodDisruptionBudget。
-# 不列 Secret：tunnel token 所在的 `secrets` 由人在集群侧创建，不归本单元管理。
-#
-# 列表只增不减：
-#   - 新增资源类型时，把对应 <group>/<version>/<Kind> 加进来，否则该类型的对象
-#     即使带 managed-by 标签也不会被回收（漏回收，不会误删）；
-#   - 只有在"该类型在本单元里再也不会出现"时才能删行，并且要先确认所有人都已
-#     应用过最后一版包含它的清单——开发者 pull 到删行后的脚本时，本地集群里
-#     由旧版清单创建的对象仍需被 prune，删行会让它们永远留在集群里。
+# --list-prune 检查的类型：本单元可能声明过的类型。
+# 它只影响 --list-prune 能报出哪些类型，漏列只会少报候选，不会删除任何东西。
+# 新增资源类型时记得补一行。
+# 不含 Secret：tunnel token 所在的 `secrets` 由人在集群侧创建，不归本单元管理。
+# 当前目录声明了 Namespace、ServiceAccount、Deployment 与 PodDisruptionBudget。
 prune_allowlist=(
   core/v1/Namespace
   core/v1/ServiceAccount
@@ -113,17 +165,28 @@ printf '集群上下文: %s\n' "${context:-<未设置，由 kubectl 默认规则
 printf '提示:       本单元属于线上环境，只能由人确认后应用（非 development 不自动 apply）。\n'
 
 selector="managed-by=$ns"
-kubectl_args=(apply -k "$unit_dir" --namespace "$ns" --prune -l "$selector")
-for resource in "${prune_allowlist[@]}"; do
-  kubectl_args+=("--prune-allowlist=$resource")
-done
+
+if [ "$list_prune" = true ]; then
+  list_prune_tmpdir=$(mktemp -d)
+  trap 'rm -rf "$list_prune_tmpdir"' EXIT
+  list_prune_candidates
+  exit 0
+fi
+
+kubectl_args=(apply -k "$unit_dir" --namespace "$ns")
 if [ ${#extra[@]} -gt 0 ]; then
+  for arg in "${extra[@]}"; do
+    case "$arg" in
+      --prune|--prune=*|--prune-allowlist|--prune-allowlist=*)
+        die "本脚本不再执行 --prune；要看回收候选请用 --list-prune"
+        ;;
+    esac
+  done
   kubectl_args+=("${extra[@]}")
 fi
 
 printf '\n== 预演 (server dry-run) ==\n'
-printf 'kubectl apply -k %s -n %s --prune -l %s --prune-allowlist=<%d 种类型> --dry-run=server\n\n' \
-  "$unit_dir" "$ns" "$selector" "${#prune_allowlist[@]}"
+printf 'kubectl apply -k %s -n %s --dry-run=server\n\n' "$unit_dir" "$ns"
 kubectl "${kubectl_args[@]}" --dry-run=server
 
 if [ "$preview_only" = true ]; then
@@ -132,7 +195,7 @@ if [ "$preview_only" = true ]; then
 fi
 
 if [ "$assume_yes" != true ]; then
-  printf '\n确认应用（上面标记为 pruned 的对象会被删除）? [y/N] '
+  printf '\n确认应用上面的改动? [y/N] '
   if ! read -r reply; then
     printf '\n已取消。\n'
     exit 1

@@ -23,10 +23,11 @@ kubectl apply -k namespaces/faary -n faary
 
 `-n` 必须给出：清单里不写 `metadata.namespace`（见下节约定），归属由应用方决定；漏掉它，单元里新增的工作负载会落进 kubectl 的默认命名空间。仅本地开发用的 `development` 单元里的 PostgreSQL 与 Valkey 都需要同命名空间中预先存在的 Secret `secrets`（键分别为 `dbPassword` 与 `vkPassword`），它不由本仓库创建或回收；Valkey 通过 `valkey:6379` 的 ClusterIP 在集群内提供并要求密码认证。
 
-渲染出的每个资源都带 `managed-by: <ns>` 标签，值等于所在目录的命名空间名，因此可以按标签回收已从仓库删除的资源：
+渲染出的每个资源都带 `managed-by: <ns>` 标签，值等于所在目录的命名空间名，因此可以按标签找出“已从仓库删除、但集群里还在”的对象：
 
 ```bash
-kubectl apply -k namespaces/faary -n faary --prune -l managed-by=faary
+kubectl apply -k namespaces/faary -n faary            # 只 apply，不删除任何对象
+./namespaces/faary/apply.sh --list-prune              # 只列出候选，不删除
 ```
 
 按目录批量同步时，用各单元自带的脚本：
@@ -39,13 +40,13 @@ done
 
 这条循环会把 `development` 一并应用，因此只适用于开发者本地集群；生产环境只应用业务单元（当前为 `namespaces/faary/`），绝不能包含 `development`。它只覆盖 kustomize 清单：`development` 里由 Helm 管理的 Temporal 不在其中，见下文。
 
-`--prune -l` 只删除**带该标签、由 `apply` 打过 last-applied 注解、且不在本次渲染结果里**的对象：手工 `kubectl create` 的资源、以及标签值不同的其它命名空间的对象都不受影响。
+**`apply.sh` 不会删除任何对象。** 历史上脚本带 `kubectl apply --prune`，会把“配置里已经没有、但集群里仍带 `managed-by=<ns>` 标签”的对象直接删掉——对线上资源和手工创建的资源都过于激进，现已移除；直接透传 `--prune` / `--prune-allowlist` 会被脚本拒绝。
+
+需要确认哪些对象已经不在配置里时，用 `--list-prune`：按 `managed-by=<ns>` 标签、且类型限于脚本里的 `prune_allowlist`，列出“集群里有、本次渲染结果里没有”的对象，**只列出、不修改**。删不删、删哪个由人确认后手工 `kubectl delete`。
 
 标签值带命名空间名不只是可读性：`Namespace` 这类集群级对象是按选择器**全局**列举的，把值写死成别的命名空间（或所有目录共用一个值），应用 A 目录时可能匹配到 B 命名空间的 Namespace 对象并把它删掉——连同其下全部资源。
 
-`--prune` 仍是 alpha 功能，先确认再执行。kubectl 的默认回收白名单只覆盖常用命名空间级资源与 `Namespace`、`PersistentVolume`，而且带 `-n` 时会打一条“未来不再默认回收集群级资源”的废弃告警——所以单元脚本显式列出了要回收的类型。
-
-注意单元脚本的 `prune_allowlist` 里含 `core/v1/Namespace`，而 Namespace 对象本身也带 `managed-by=<ns>`：从单元里去掉 Namespace 对象后再跑该单元的 `apply.sh --prune`，会连同 Namespace 一起删除，并级联清掉其中所有资源。若不想要这个行为，要在单元建立时就不把该类型放进列表——列表之后只能增不能减。整个目录被删除后，该单元的 `apply.sh` 也随之消失，`--prune` 不会再为它执行；下线一个单元要按同一标签选择器显式删除命名空间（如 `kubectl delete namespace -l managed-by=<ns>`），边界仍由 `managed-by=<ns>` 决定。
+`prune_allowlist` 里含 `core/v1/Namespace`：如果 Namespace 对象从单元里被删掉，`--list-prune` 会把它报成候选。注意删除 Namespace 会级联清掉其中所有资源，所以看到这类候选要格外确认。整个目录被删除后，该单元的 `apply.sh` 也随之消失，`--list-prune` 不会再为它执行；下线一个单元要按同一标签选择器显式删除命名空间（如 `kubectl delete namespace -l managed-by=<ns>`）。
 
 ### `development` 里的 Temporal（Helm）
 
@@ -59,7 +60,7 @@ helm upgrade --install temporal temporal \
   -n development -f namespaces/development/temporal-values.yaml
 ```
 
-集群内按服务名访问：`temporal-frontend:7233`（gRPC）与 `temporal-web:8080`（UI）。本机（OrbStack）能直接解析 `*.svc.cluster.local`，浏览器打开 `http://temporal-web.development.svc.cluster.local:8080` 即可，不需要 port-forward；不在集群网络内的机器再退回 `kubectl -n development port-forward svc/temporal-web 8080:8080`。卸载用 `helm uninstall temporal -n development`：这些对象不带 `managed-by` 标签，`kubectl apply ... --prune` 看不到它们，反过来 `apply.sh` 也不会误删。
+集群内按服务名访问：`temporal-frontend:7233`（gRPC）与 `temporal-web:8080`（UI）。本机（OrbStack）能直接解析 `*.svc.cluster.local`，浏览器打开 `http://temporal-web.development.svc.cluster.local:8080` 即可，不需要 port-forward；不在集群网络内的机器再退回 `kubectl -n development port-forward svc/temporal-web 8080:8080`。卸载用 `helm uninstall temporal -n development`：这些对象不带 `managed-by` 标签，`apply.sh` 既不管理也不删除它们。
 
 ### 线上 `faary` 的 Temporal（EKS，**已安装**）
 
@@ -83,13 +84,13 @@ helm upgrade --install temporal temporal \
   -n faary -f namespaces/faary/temporal-values.yaml
 ```
 
-chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Job `Completed` 后 server Pod 才会就绪。卸载用 `helm uninstall temporal -n faary`：这些对象不带 `managed-by` 标签，`apply.sh --prune` 既看不到也不会误删它们。
+chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Job `Completed` 后 server Pod 才会就绪。卸载用 `helm uninstall temporal -n faary`：这些对象不带 `managed-by` 标签，`apply.sh` 既不管理也不删除它们。
 
 ### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
 
 `namespaces/cloudflare/` 是独立单元（`managed-by: cloudflare`、独立 `apply.sh`），只放 Cloudflare Tunnel 的 connector：`cloudflared` Deployment 2 副本（ServiceAccount 不挂 token、PDB `minAvailable: 1`、尽量跨 AZ），出站连到 Cloudflare 边缘，把 `https://temporal.faary.ai` 转发到 `temporal-web.faary.svc.cluster.local:8080`。集群侧不需要 Ingress Controller、不需要公网 IP、不开入站安全组；TLS 与登录（Cloudflare Access）都在 Cloudflare。2026-11-30 已部署并验证：2 个 connector Running、tunnel 注册 4 条 QUIC 连接，`temporal.faary.ai` 经 Access 一次性验证码登录后能正常打开 UI。
 
-- **token**：本单元引用同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键（Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间里各自独立的 Secret）。它由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里：
+- **token**：本单元引用同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键（Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间里各自独立的 Secret）。它由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里（`--list-prune` 不会报告它）：
 
   ```bash
   kubectl create namespace cloudflare   # 或先跑 ./namespaces/cloudflare/apply.sh
@@ -104,17 +105,20 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### 每个命名空间自带的 `apply.sh`
 
-`namespaces/<ns>/apply.sh` 把上面那条命令固化下来，并把“先预演、再确认”设为默认：
+`namespaces/<ns>/apply.sh` 把上面那条命令固化下来：只 apply、不删除，并把“先预演、再确认”设为默认：
 
 ```bash
-./namespaces/faary/apply.sh             # server dry-run 预演 → 确认 → apply --prune
-./namespaces/faary/apply.sh --dry-run   # 只预演
-./namespaces/faary/apply.sh --yes       # 跳过确认（脚本 / CI 用）
+./namespaces/faary/apply.sh                # server dry-run 预演 → 确认 → apply
+./namespaces/faary/apply.sh --dry-run      # 只预演
+./namespaces/faary/apply.sh --list-prune   # 只列出“配置里已没有”的对象，不修改
+./namespaces/faary/apply.sh --yes          # 跳过确认（脚本 / CI 用）
 ```
 
-命名空间名由脚本所在目录决定，不需要参数，也没有 `-n` 覆盖入口。执行前它会校验 `kustomization.yaml` 的 `managed-by` 值等于目录名，再以 `-n <ns>` 应用：否则单元里的工作负载会落到 kubectl 的默认命名空间，prune 也不会在该命名空间里列举对象。`--` 之后的参数原样透传给 `kubectl apply`。
+命名空间名由脚本所在目录决定，不需要参数，也没有 `-n` 覆盖入口。执行前它会校验 `kustomization.yaml` 的 `managed-by` 值等于目录名，再以 `-n <ns>` 应用：否则单元里的工作负载会落到 kubectl 的默认命名空间，`--list-prune` 也会在错误的命名空间里列举对象。`--` 之后的参数原样透传给 `kubectl apply`，但 `--prune` / `--prune-allowlist` 会被拒绝。
 
-脚本里的 `prune_allowlist` 声明本单元的回收类型（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`），kubectl 只按它列举、只回收这些类型。**这个列表只增不减**：开发者 pull 到新脚本时，他本地集群里仍有由旧版清单创建的对象，删掉某个类型会让这些对象再也无法被回收。新增类型时往对应单元的列表里加；通过 `--` 透传的 `--prune-allowlist` 是追加，不会替换脚本里的列表。
+`--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
+
+`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`）。漏列只会少报候选；新增资源类型时记得补一行。
 
 ## 应用边界（非 `development` 不自动 apply）
 
@@ -122,7 +126,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 - 它们依赖线上环境与集群外的东西（Aurora、两个命名空间各自的 Secret `secrets`、Cloudflare tunnel、域名与证书），依赖没就绪时 apply 只会把半成品写进线上；
 - agent / CI / 脚本都不执行 `kubectl apply -k namespaces/<ns>` 或 `apply.sh --yes`，只由人在明确要求后确认执行；`faary` 与 `cloudflare` 的 `apply.sh` 运行时会打印这条提示；
-- 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`helm template` 可以随时跑；
+- 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`apply.sh --list-prune`、`helm template` 可以随时跑；
 - `faary` 的 Temporal 由 Helm 管理，`helm upgrade --install` 同属线上操作，按同一规则只给命令、等人工执行。
 
 `development` 例外是因为它的依赖（PostgreSQL、Valkey、Temporal）全在同一单元内，不依赖任何线上环境。决策记录：[note](.agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md)。
@@ -130,21 +134,21 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 ## 约定
 
 - 只用声明式 YAML，`apiVersion` / `kind` 显式书写，缩进 2 空格。
-- 上述约定的唯一例外是 Temporal：`development` 与 `faary` 各有一份入库的 Helm values（两份都已安装：`development` 是本地集群，`faary` 是线上），由 Helm release `temporal` 管理，不进 `kustomization.yaml`，也不受 `apply.sh` 的 prune 影响；新增类似例外要单独决策并写 note。
+- 上述约定的唯一例外是 Temporal：`development` 与 `faary` 各有一份入库的 Helm values（两份都已安装：`development` 是本地集群，`faary` 是线上），由 Helm release `temporal` 管理，不进 `kustomization.yaml`，`apply.sh` 既不创建也不删除它们；新增类似例外要单独决策并写 note。
 - 目录名与其中对象的 `metadata.name` 一致，统一 kebab-case。
 - 一个目录 = 一个可独立 apply 的单元，目录内用 `kustomization.yaml` 的 `resources` 显式列出资源，不依赖隐式加载。
 - 命名空间级对象不写 `metadata.namespace`，由应用方（`-n`、overlay 或 CD 控制器）决定。
 - 每个 `kustomization.yaml`——当前是 `namespaces/<ns>/`，将来的顶层目录同样——都带 `labels` 转换器注入 `managed-by: <ns>`（`includeSelectors: false`），值等于该目录的命名空间名；目录内**所有**资源，包括日后新增的 YAML，自动带上该标签。这是该标签的唯一来源：不要在单个 YAML 里重复手写，也不要写成别的值。
-- 目录名、对象名、`managed-by` 值三者一致。值写错成别的命名空间，`--prune -l managed-by=<ns>` 就匹配不到这些对象，回收静默失效。
-- 一个目录里的资源只属于该命名空间，不跨目录放置：标签表达的是“由哪个命名空间单元管理”，放错目录的对象带错标签，`--prune -l` 同样看不见它。
-- 每个 `namespaces/<ns>/` 自带 `apply.sh`：命名空间名取自目录名，`prune_allowlist` 声明本单元可回收的类型且**只增不减**；新增类型时只改对应单元的脚本。
+- 目录名、对象名、`managed-by` 值三者一致。值写错成别的命名空间，`--list-prune` 就匹配不到这些对象，候选列表会为空。
+- 一个目录里的资源只属于该命名空间，不跨目录放置：标签表达的是“由哪个命名空间单元管理”，放错目录的对象带错标签，`--list-prune` 同样看不见它。
+- 每个 `namespaces/<ns>/` 自带 `apply.sh`：命名空间名取自目录名，`prune_allowlist` 声明 `--list-prune` 检查的类型；新增类型时只改对应单元的脚本。
 - `development` 是开发者本地环境的便捷工程，只在开发者本机/本地集群应用；生产环境只应用业务单元（`faary`），任何自动化流程都不应把 `development` 纳入生产发布。
 - 非命名空间目录（如将来的 `cluster/`，存放 ClusterRole 等）没有对应的命名空间名可用，取值需届时单独决定并写 note，脚本也要另写。
 - 只依赖 `kubectl` 自带的 Kustomize（v1.27+），不引入额外渲染工具。
 
 ## 新增一个命名空间
 
-复制 `namespaces/faary/`，把目录名、`namespace.yaml` 的 `metadata.name` 与 `app.kubernetes.io/name`、以及 `kustomization.yaml` 里的 `managed-by` 值，全部改成新命名空间名。四处漏改一处，prune 的回收边界就会落错位。目录里的 `apply.sh` 不用改——命名空间名取自目录名，要改的只是它那份 `prune_allowlist`：按新单元实际会创建的类型补足，且只增不减。
+复制 `namespaces/faary/`，把目录名、`namespace.yaml` 的 `metadata.name` 与 `app.kubernetes.io/name`、以及 `kustomization.yaml` 里的 `managed-by` 值，全部改成新命名空间名。四处漏改一处，标签与候选范围就会落错位。目录里的 `apply.sh` 不用改——命名空间名取自目录名，要改的只是它那份 `prune_allowlist`：按新单元实际会创建的类型补足。
 
 ## 变更与决策
 
