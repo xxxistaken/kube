@@ -33,6 +33,8 @@ Status: implemented
 3. **public 子网打 ALB 标签**：1b/1c/1d/1f 的 4 个 public 子网加 `kubernetes.io/role/elb=1`，供 Auto Mode 的 ALB 使用；1a/1e 不打，避免 ALB 用到没有节点的 AZ。
 4. **集群换子网**：`aws eks update-cluster-config` 只传 `subnetIds`（EKS 一次只允许一类更新，混入 endpoint 字段会报 “Only one type of update can be allowed”），结果 `VpcConfigUpdate` → `Successful`；endpoint 保持 `public=true`、`private=true`、`publicAccessCidrs=0.0.0.0/0`。
 5. **自定义 NodeClass + NodePool**（不编辑 EKS 托管的 `default` NodeClass）：`NodeClass workload` 选这 4 个私有子网、`role: EKSNodeRole`、SG `sg-06ff08e1c8af80e34`、`snatPolicy: Random`；`NodePool workload` `weight: 100`、`kubernetes.io/arch=amd64`、`capacity-type=on-demand`、`c/m/r` 且 generation > 4、`limits` cpu 16 / memory 64Gi。
+
+   > 实施后观察：`update-cluster-config` 完成后，EKS 也把默认 `NodeClass default` 的 `subnetSelectorTerms` 同步成了这 4 个新私有子网（因此 `system` 池节点也落在私有子网）。这与社区 issue 中“默认 NodeClass 不跟随集群子网变化”的反馈不同，可能和 EKS 版本/操作方式有关；默认资源由 EKS 托管，无法保证这个行为，自定义 `workload` NodeClass/NodePool 仍显式指定子网，不依赖它。
 6. **安全组**：节点 SG 保持 EKS 默认（入站仅 Self、出站全通）；Aurora SG `sg-0cdc79e1705485af4` 增加 5432 入站，来源为节点 SG 与 `172.31.100.0/22`。`RDS-Pvt-rt` 保持只有 local 路由，不动。
 7. **ingress 方向**（尚未创建）：面向公众的服务通过 Auto Mode 的 ALB 暴露——`IngressClassParams`（`scheme: internet-facing`）+ `IngressClass`（`controller: eks.amazonaws.com/alb`）+ `Ingress`，ALB 只落在打了 `role/elb` 标签的 public 子网；节点不接收公网入站。Temporal UI 是例外，走 Cloudflare Tunnel（出站-only），见 [cloudflare note](../feature/2026-11-29-add-cloudflare-tunnel.md)。
 
@@ -42,8 +44,8 @@ Status: implemented
 
 - `aws eks describe-cluster` 的 `subnetIds` 已是 4 个 `eks-private-*`，endpoint 设置未变；
 - `kubectl get nodes -o wide`：3 个节点 `EXTERNAL-IP` 全部 `<none>`；`describe-instances` 中对应实例 `PublicIpAddress` 均为 `None`，子网分别是 `eks-private-1b/1f`；
-- 出网：`kubectl run egress-check --image=curlimages/curl -- -s https://ifconfig.me` 返回 `50.17.129.138`（应为 NAT 的 EIP，`eipalloc-053d1ba5fa9329a27`）；Docker Hub 镜像拉取成功，Temporal schema Job 完成；
-- Auto Mode 先创建 `workload` 池的 `c6a.large`（amd64）节点；EKS 托管的 `system` 池节点（`c6g.large`，arm64）也在私有子网（`nodeclaims` 显示 `NODECLASS default`、ZONE 1b/1f）——这是我们未编辑默认 NodeClass 而观察到的行为，机制未验证，不要据此假设默认池一定跟随集群子网变化。
+- 出网：`kubectl run egress-check --image=curlimages/curl -- -s https://ifconfig.me` 返回 `50.17.129.138`，与 `eipalloc-053d1ba5fa9329a27` 的 EIP 一致；Docker Hub 镜像拉取成功，Temporal schema Job 完成；
+- Auto Mode 先创建 `workload` 池的 `c6a.large`（amd64）节点；EKS 托管的 `system` 池节点（`c6g.large`，arm64）也在私有子网（`nodeclaims` 显示 `NODECLASS default`、ZONE 1b/1f）。查证默认 NodeClass：`kubectl get nodeclass default -o jsonpath='{.spec.subnetSelectorTerms}'` 返回的正是这 4 个新私有子网（EKS 在集群子网更新后同步了它）；自定义 `workload` NodeClass 仍显式指定子网，不依赖该同步行为。
 
 ## Alternatives considered
 
