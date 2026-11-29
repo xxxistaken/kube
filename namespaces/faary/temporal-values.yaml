@@ -31,6 +31,9 @@
 server:
   # frontend / history / matching / worker 的默认副本数（下面按服务覆盖 history 与 worker）
   replicaCount: 3
+  # 每个多副本服务都配 PDB（见各服务下的 podDisruptionBudget）：节点 drain / 滚动维护时
+  # 最多同时少 1 个副本。用 maxUnavailable 而不是 minAvailable——某个副本已经异常时，
+  # minAvailable 会让 drain 一直卡住。单副本的 web / admintools 不配（配了等于禁止驱逐）。
   # SDK 的 poll 长轮询最长 60s；默认 30s 会在滚动更新时把正在长轮询的 worker 切断
   terminationGracePeriodSeconds: 60
 
@@ -101,6 +104,8 @@ server:
 
   history:
     replicaCount: 3
+    podDisruptionBudget:
+      maxUnavailable: 1
     # 整体替换（不与上面的 resources 合并），cpu/memory 都要写全。
     # history 内存随活跃 workflow 与 history 体积增长，1Gi 有 OOM 风险，给到 2Gi。
     resources:
@@ -122,8 +127,12 @@ server:
   # server 内置的 worker（后台 scanner / visibility 任务），与应用的 Python worker 无关
   worker:
     replicaCount: 2
+    podDisruptionBudget:
+      maxUnavailable: 1
 
   frontend:
+    podDisruptionBudget:
+      maxUnavailable: 1
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
@@ -135,6 +144,8 @@ server:
             app.kubernetes.io/component: frontend
 
   matching:
+    podDisruptionBudget:
+      maxUnavailable: 1
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone

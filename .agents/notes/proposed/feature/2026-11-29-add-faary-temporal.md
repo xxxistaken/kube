@@ -17,6 +17,7 @@ Status: proposed
 固化进 values 的内容：
 
 - **副本与资源**：`server.replicaCount: 3`（frontend / matching 用它）、`server.history.replicaCount: 3`、`server.worker.replicaCount: 2`；server 容器默认 requests 250m/512Mi、内存上限 1Gi，**history 单独覆盖**为 500m/1Gi 请求、2Gi 上限（`server.history.resources` 是整体替换，cpu/memory 必须写全）。**所有服务都不设 CPU limit**：Temporal 是延迟敏感的 Go 服务，CFS 节流会放大 p99。
+- **PDB**：frontend / matching / history / worker 各配 `podDisruptionBudget.maxUnavailable: 1`（chart 的 per-service 字段），节点 drain 或集群维护时最多同时少一个副本；用 `maxUnavailable` 而不是 `minAvailable`——某个副本已经异常时 `minAvailable` 会让 drain 一直卡住。单副本的 `web` / `admintools` 不配（1 副本 + PDB 等于禁止驱逐）。
 - **优雅退出**：`server.terminationGracePeriodSeconds: 60`。SDK 的 poll 是长轮询（最长 60s），默认 30s 会在滚动更新时把正在轮询的 worker 切断。
 - **服务端配置**：namespace `default` + 保留期 72h（Python worker 把 Temporal namespace 硬编码成 `default`，不能改名；history 只用于排障，会话本身在 S3，保留期直接决定 Aurora 存储量）；`numHistoryShards: 512`（chart 默认值，装完不可改；T1 只需 128，按 T3/T4 预留）。
 - **两个 datastore、两个库**：default → `temporal`、visibility → `temporal_visibility`，都是 `pluginName: postgres12`、`createDatabase: false`（库已存在）+ `manageSchema: true`（schema Job 只建/升级表）。**不能合并成一个库**：PostgreSQL 的 `schema_version` 表以 `(version_partition, db_name)` 为键，而 chart 1.8.0 / Temporal 1.32.2 的主库与 visibility schema 版本号不同（`1.19` / `1.14`），共用一库会互相覆盖版本行，升级时 `VerifyVersion` 失败。
@@ -85,7 +86,7 @@ helm upgrade --install temporal temporal \
 - **占位符**：`<AURORA_WRITER_ENDPOINT>` 没替换就 `helm install`，Pod 会在连库时 DNS 解析失败。values 里不写真实 endpoint，只能靠文件头注释与本文提醒；`Secret secrets` 若不存在，Pod 会因为 `secretKeyRef` 缺对象而起不来。
 - **Schema Job 的 DDL 权限**：visibility schema 要 `CREATE EXTENSION btree_gin` 与 `CREATE FUNCTION convert_ts(...)`。`temporal` 用户对两库有全部权限时应能过；失败时让 DBA 用 `rds_superuser` 手工执行 `CREATE EXTENSION IF NOT EXISTS btree_gin;` 后重跑升级。
 - **Aurora 容量**：min ACU 仍是 1 时，连接数上来、scanner 跑起来会有内存压力；建议先调到 min 2。ACU 与成本强相关（调研估算约 $140~190/月），调大前先看监控。
-- **没有 PodDisruptionBudget / 硬反亲和**：本 note 只加了软跨 AZ 约束。节点维护时 3 个 history 副本可能同时被驱逐；需要时再补 `podDisruptionBudget` 与硬约束（chart 支持 per-service 配置）。
+- **只有软反亲和、没有硬约束**：跨 AZ 用的是 `whenUnsatisfiable: ScheduleAnyway`，PDB 也只保证“最多同时少 1 个”，不能保证三个 history 副本落在不同节点/AZ。节点不足时仍可能两个副本同节点，需要时再补硬 `topologySpreadConstraints` 或 `affinity`。
 - **`numHistoryShards` 不可改**：512 是按 T3/T4 预留的，若后来要更多分片或更少，只能重建。空闲开销很小，接受这个代价。
 - **history 内存上限 2Gi 是估算**：history 内存随活跃 workflow 与 history 体量增长；上线后要看 `container_memory_working_set_bytes`，撞上限前调大（扩 history 副本也能降低单 Pod 内存，因为 shard 被分摊）。
 - **UI 版本 pin**：`web.image.tag` 固定在 2.58.1，升级 chart 不会自动跟进；每次 chart 升级要复核这个 pin 能否删掉（理由见 [development Temporal note](../../implemented/feature/2026-11-24-add-development-temporal.md)）。
