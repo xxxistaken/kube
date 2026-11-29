@@ -23,7 +23,7 @@ Status: proposed
 - **两个 datastore、两个库**：default → `temporal`、visibility → `temporal_visibility`，都是 `pluginName: postgres12`、`createDatabase: false`（库已存在）+ `manageSchema: true`（schema Job 只建/升级表）。**不能合并成一个库**：PostgreSQL 的 `schema_version` 表以 `(version_partition, db_name)` 为键，而 chart 1.8.0 / Temporal 1.32.2 的主库与 visibility schema 版本号不同（`1.19` / `1.14`），共用一库会互相覆盖版本行，升级时 `VerifyVersion` 失败。
 - **连接池**：default `maxConns: 15` / `maxIdleConns: 5`，visibility `10` / `4`，`maxConnLifetime: "30m"`。池是每个 server Pod 各建一份；1 副本阶段 4 个 server Pod 的上界约 100 条（扩回 3/3/3/2 后约 275），稳态远低于此。`maxIdleConns` 刻意小于 `maxConns`：两者相等时连接只增不减，Aurora 缩到 min ACU 时容易内存吃紧。`maxConnLifetime` 比默认 1h 短，故障切换后更快换新连接。
 - **数据库 TLS**：两个 datastore 都 `tls.enabled: true` + `enableHostVerification: false`，等价于 `sslmode=require`（加密但不对 writer endpoint 做主机名校验；verify-full 需要把 RDS CA 挂进 Pod）。
-- **密码与主机**：密码用 `existingSecret` / `secretKey: rdsTemporalPassword`，chart 只渲染成 `secretKeyRef`（`TEMPORAL_DEFAULT_STORE_PASSWORD` / `TEMPORAL_VISIBILITY_STORE_PASSWORD`），ConfigMap 里是 `{{ env ... }}` 占位，明文不入库。`existingSecret` 指向同命名空间的 Secret `secrets`（名字已确认）；`connectAddr` 里的 `<AURORA_WRITER_ENDPOINT>` 是唯一的占位符：`rdsHost` 无法被 chart 直接引用，安装时用 `--set server.config.persistence.datastores.{default,visibility}.sql.connectAddr="${HOST}:5432"` 从该 Secret 注入。
+- **密码与主机**：密码用 `existingSecret` / `secretKey: rdsTemporalPassword`，chart 只渲染成 `secretKeyRef`（`TEMPORAL_DEFAULT_STORE_PASSWORD` / `TEMPORAL_VISIBILITY_STORE_PASSWORD`），ConfigMap 里是 `{{ env ... }}` 占位，密码明文不入库。`existingSecret` 指向同命名空间的 Secret `secrets`（名字已确认）。两个 `connectAddr` 直接写 Aurora writer endpoint `prod-1-instance-1.c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432`——最初用 `<AURORA_WRITER_ENDPOINT>` 占位符、安装时 `--set` 从 `rdsHost` 注入，2026-11-29 用户明确要求改为明文入库，见下方「更新」。
 - **frontend 不开 TLS**：Python worker 侧 `Client.connect(...)` 没有 TLS 参数，frontend 一旦启用 mTLS/TLS 就连不上（需要改代码）。server 内部通信（`server.tls.internode`）可以另行开启，不影响 worker。
 - **UI**：`web.replicaCount: 1`，`web.image.tag: "2.58.1"`（沿用 development 的 pin：chart 默认的 2.56.1 在 Chrome 158+ 因 CSP 整页白屏，理由见 [development Temporal note](../../implemented/feature/2026-11-24-add-development-temporal.md)）。**不带** development 的 `TEMPORAL_CSRF_COOKIE_INSECURE=true`——那是无 TLS 本地开发的降级。
 - **UI 的对外访问**：不在 chart 里开 `web.ingress`，也不设 `TEMPORAL_AUTH_*`；`temporal.faary.ai` 由 `namespaces/cloudflare/` 的 cloudflared 隧道 + Cloudflare Access 提供（见 [cloudflare tunnel note](2026-11-29-add-cloudflare-tunnel.md)）。Access 只保护浏览器入口，frontend 的 gRPC 仍然匿名。
@@ -33,13 +33,25 @@ Status: proposed
 安装步骤（**待用户确认后执行**）：
 
 ```bash
-HOST=$(kubectl -n faary get secret secrets -o jsonpath='{.data.rdsHost}' | base64 -d)
 helm upgrade --install temporal temporal \
   --repo https://go.temporal.io/helm-charts --version 1.8.0 \
-  -n faary -f namespaces/faary/temporal-values.yaml \
-  --set server.config.persistence.datastores.default.sql.connectAddr="${HOST}:5432" \
-  --set server.config.persistence.datastores.visibility.sql.connectAddr="${HOST}:5432"
+  -n faary -f namespaces/faary/temporal-values.yaml
 ```
+
+## 更新 2026-11-29：Aurora writer endpoint 明文入库
+
+用户提供了线上 Aurora 的 writer endpoint `prod-1-instance-1.c8vco6cua2nf.us-east-1.rds.amazonaws.com`，要求把文档与配置里
+“线上数据库地址”的占位符直接替换成该值。因此：
+
+- `namespaces/faary/temporal-values.yaml` 的两个 `connectAddr` 从
+  `<AURORA_WRITER_ENDPOINT>:5432` 改为该 endpoint 的 `:5432`；安装命令不再需要
+  `rdsHost` + `--set` 注入。
+- README、PROJECT_STRUCTURE 里“endpoint 不落仓库 / 待安装时注入”的表述同步改掉；
+  Secret `secrets` 的 `rdsHost` 仍保留（应用侧读取），密码键不变。
+- 这推翻了本 note 原先“endpoint 只从 Secret 注入”的取舍：endpoint 是基础设施信息，
+  不是凭据；代价是换库时要改 git 里的文件，且主机名对仓库读者可见。安全边界仍由
+  Aurora 安全组与 `rdsTemporalPassword` 决定。
+- 本更新不改变“未安装”状态与其它规格。
 
 ## 线上环境事实与容量模型
 
@@ -69,13 +81,13 @@ helm upgrade --install temporal temporal \
 - **改 Temporal namespace（如 `faary`）**——语义更清楚，但 worker 里 namespace 是硬编码的 `default`，改了就连不上，落选。
 - **加 HPA**——chart 1.8.0 不提供 HPA，副本数是静态的；按 T1 也不需要，落选。
 - **只靠 `--set` 传配置、values 不入库**——下次升级没人知道当时怎么配的，与仓库“声明式、可复现”的定位冲突，落选。
-- **把 `connectAddr` 的 host 写死在 values 里**——会把 Aurora writer endpoint 提交进 git（仍是基础设施信息，且换库要改文件）；用 `--set` 从 Secret 注入更合适，落选。
+- **把 `connectAddr` 的 host 写死在 values 里**——最初落选：会把 Aurora writer endpoint 提交进 git（仍是基础设施信息，且换库要改文件），当时选择 `--set` 从 Secret 注入。2026-11-29 用户明确要求改成明文，这一方案现已采纳，见上方「更新」。
 
 ## Acceptance criteria
 
 满足以下条件即视为这次提案完成：
 
-- `helm template temporal temporal --repo https://go.temporal.io/helm-charts --version 1.8.0 -n faary -f namespaces/faary/temporal-values.yaml` 能渲染（占位符替换后），且渲染结果符合本 note 的规格：frontend / history / matching / worker 各 1 副本（内部测试阶段）、history 内存上限 2Gi、`terminationGracePeriodSeconds: 60`、ConfigMap 里两个 datastore 都是 `postgres12` + 各自的库名 + `tls.enabled: true`。
+- `helm template temporal temporal --repo https://go.temporal.io/helm-charts --version 1.8.0 -n faary -f namespaces/faary/temporal-values.yaml` 能直接渲染（endpoint 已就位），且渲染结果符合本 note 的规格：frontend / history / matching / worker 各 1 副本（内部测试阶段）、history 内存上限 2Gi、`terminationGracePeriodSeconds: 60`、ConfigMap 里两个 datastore 都是 `postgres12` + 各自的库名 + `tls.enabled: true`。
 - `helm install`（用户确认后）后：schema Job 与 namespace Job `Completed`；`temporal operator namespace describe default` 显示保留期 72h；6 个 Deployment 全部 Ready；`temporal operator cluster health` 返回 `SERVING`。
 - `kubectl -n faary exec deploy/temporal-admintools -- temporal workflow list` 能读到 worker 启动的 workflow；worker 侧连接 `temporal-frontend.faary.svc.cluster.local:7233` 成功。
 - Aurora 侧 `DatabaseConnections` 稳态远低于推导上界（1 副本阶段约 100），`ServerlessDatabaseCapacity` 长期低于 70%。
@@ -83,7 +95,7 @@ helm upgrade --install temporal temporal \
 
 ## Risks
 
-- **占位符**：`<AURORA_WRITER_ENDPOINT>` 没替换就 `helm install`，Pod 会在连库时 DNS 解析失败。values 里不写真实 endpoint，只能靠文件头注释与本文提醒；`Secret secrets` 若不存在，Pod 会因为 `secretKeyRef` 缺对象而起不来。
+- **endpoint 明文**：Aurora writer endpoint 现在提交在 git 里（用户要求），任何能读仓库的人都能得知数据库主机名；它不含凭据，真正的访问控制仍靠安全组与密码。换实例或故障切换后要同步改 values，否则 Pod 连旧 endpoint 会解析失败或连错库。`Secret secrets` 若不存在，Pod 会因为 `secretKeyRef` 缺对象而起不来。
 - **Schema Job 的 DDL 权限**：visibility schema 要 `CREATE EXTENSION btree_gin` 与 `CREATE FUNCTION convert_ts(...)`。`temporal` 用户对两库有全部权限时应能过；失败时让 DBA 用 `rds_superuser` 手工执行 `CREATE EXTENSION IF NOT EXISTS btree_gin;` 后重跑升级。
 - **Aurora 容量**：min ACU 仍是 1 时，连接数上来、scanner 跑起来会有内存压力；建议先调到 min 2。ACU 与成本强相关（调研估算约 $140~190/月），调大前先看监控。
 - **当前全部单副本（内部测试）**：任一角色 Pod 重启、OOM 或节点 drain 都会让该角色短暂不可用（worker 会收到连接错误并自动重连，workflow 不丢）；对外测试前先扩回 3 副本再放人进来。扩副本只改 `replicas`，不重建 Pod，history shard 会在新 Pod 间重新分摊，只有秒级抖动。
