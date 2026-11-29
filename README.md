@@ -61,17 +61,18 @@ helm upgrade --install temporal temporal \
 
 集群内按服务名访问：`temporal-frontend:7233`（gRPC）与 `temporal-web:8080`（UI）。本机（OrbStack）能直接解析 `*.svc.cluster.local`，浏览器打开 `http://temporal-web.development.svc.cluster.local:8080` 即可，不需要 port-forward；不在集群网络内的机器再退回 `kubectl -n development port-forward svc/temporal-web 8080:8080`。卸载用 `helm uninstall temporal -n development`：这些对象不带 `managed-by` 标签，`kubectl apply ... --prune` 看不到它们，反过来 `apply.sh` 也不会误删。
 
-### 线上 `faary` 的 Temporal（EKS，values 已就绪，**未安装**）
+### 线上 `faary` 的 Temporal（EKS，**已安装**）
 
-线上业务（`xxxistaken-agent`）的 Python worker 也要连 Temporal。它的 values 同样入库、同样不经 kustomize：[`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml)，chart `temporal` 1.8.0（appVersion 1.32.2），T1 规格（50 并发用户 × 1 条/分 × 单轮 20s）。**内部测试阶段全部 1 副本**（frontend / history / matching / worker / web），PDB `maxUnavailable: 1` 已配好、扩副本后生效；对外测试前按 note 扩回 3 / 3 / 2，扩容只改 `replicas`、不重建已有 Pod。这份文件目前只是初始稿：**没有执行过 `helm install`**；Aurora writer endpoint 已按用户要求直接写进 values（库密码仍取同命名空间的 Secret `secrets`），安装前只需用户确认一次。
+线上业务（`xxxistaken-agent`）的 Python worker 也要连 Temporal。它的 values 同样入库、同样不经 kustomize：[`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml)，chart `temporal` 1.8.0（appVersion 1.32.2），T1 规格（50 并发用户 × 1 条/分 × 单轮 20s）。**内部测试阶段全部 1 副本**（frontend / history / matching / worker / web），PDB `maxUnavailable: 1` 已配好、扩副本后生效；对外测试前按 note 扩回 3 / 3 / 2，扩容只改 `replicas`、不重建已有 Pod。**2026-11-30 已按这份 values 安装**：release `temporal`（revision 1，chart 1.8.0 / appVersion 1.32.2），6 个 Pod 全部 Running，`temporal operator cluster health` 为 `SERVING`，namespace `default` 保留期 72h。Aurora 集群 writer endpoint 已直接写进 values，库密码取同命名空间 Secret `secrets`。
 
-线上环境的事实（用户提供，依据见 [note](.agents/notes/proposed/feature/2026-11-29-add-faary-temporal.md)）：
+线上环境的事实（用户提供，依据与验收记录见 [note](.agents/notes/implemented/feature/2026-11-29-add-faary-temporal.md)）：
 
 - **集群**：AWS EKS，region `us-east-1`（口述常写作 `us-east1`，不是合法的 AWS region 名）。
 - **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。`faary` 是应用库，Temporal 不碰它。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
 - **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 里仍有 `rdsHost`（应为同一个集群 writer endpoint，供应用读取）、`rdsTemporalPassword`（用户 `temporal`，对前两个库有全部权限）、`rdsFaaryPassword`（应用库）。
 - **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
-- **网络**：Aurora 安全组要放行 EKS 节点/Pod 网段到 5432；Pod 尽量跨 AZ（values 里配了软约束）。
+- **Secret 注意**：`secrets` 里的值不能带结尾换行（`echo ... | base64` 会带上），否则 Temporal 会报 `password authentication failed`；用 `printf` / `kubectl create secret --from-literal` 写入。
+- **网络**：节点在 `eks-private-*` 私有子网（1b/1c/1d/1f），**没有公网 IP**，出网经单个 NAT Gateway（AZ 1b）；Aurora 安全组放行节点 SG 与 `172.31.100.0/22` 到 5432。以后面向公众的服务走 Auto Mode 的 ALB（public 子网已打 `role/elb` 标签），节点不接收公网入站。详见 [生产网络 note](.agents/notes/implemented/architecture/2026-11-30-production-network-private-nodes.md)。
 - **访问**：前端 `temporal-frontend.faary.svc.cluster.local:7233`（gRPC），UI 走同 release 的 `temporal-web`（ClusterIP）。UI 的对外域名是 `temporal.faary.ai`，由下面的 `cloudflare` 单元与 Cloudflare Access 提供入口。
 
 安装/升级（chart 版本与 values 都要固定；writer endpoint 已在 values 里，不需要再传 `--set`）：
@@ -86,7 +87,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
 
-`namespaces/cloudflare/` 是独立单元（`managed-by: cloudflare`、独立 `apply.sh`），只放 Cloudflare Tunnel 的 connector：`cloudflared` Deployment 2 副本（ServiceAccount 不挂 token、PDB `minAvailable: 1`、尽量跨 AZ），出站连到 Cloudflare 边缘，把 `https://temporal.faary.ai` 转发到 `temporal-web.faary.svc.cluster.local:8080`。集群侧不需要 Ingress Controller、不需要公网 IP、不开入站安全组；TLS 与登录（Cloudflare Access）都在 Cloudflare。
+`namespaces/cloudflare/` 是独立单元（`managed-by: cloudflare`、独立 `apply.sh`），只放 Cloudflare Tunnel 的 connector：`cloudflared` Deployment 2 副本（ServiceAccount 不挂 token、PDB `minAvailable: 1`、尽量跨 AZ），出站连到 Cloudflare 边缘，把 `https://temporal.faary.ai` 转发到 `temporal-web.faary.svc.cluster.local:8080`。集群侧不需要 Ingress Controller、不需要公网 IP、不开入站安全组；TLS 与登录（Cloudflare Access）都在 Cloudflare。2026-11-30 已部署并验证：2 个 connector Running、tunnel 注册 4 条 QUIC 连接，`temporal.faary.ai` 经 Access 一次性验证码登录后能正常打开 UI。
 
 - **token**：本单元引用同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键（Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间里各自独立的 Secret）。它由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里：
 
@@ -99,7 +100,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **访问链**：浏览器 → Cloudflare（Access 登录）→ cloudflared（出站隧道）→ ClusterIP。`temporal-web` 自身不配 auth、不开 `web.ingress`；`faary` 里的 [NetworkPolicy](namespaces/faary/temporal-web-networkpolicy.yaml) 只允许 `cloudflare` 命名空间访问 8080 端口。
 - **代价/前提**：`faary.ai` 的 zone 必须已托管在 Cloudflare；节点要能出网（NAT Gateway，TCP/UDP 7844、TCP 443 回退）；流量在 Cloudflare 边缘解密，UI 里的 workflow history（含会话内容）会经过第三方；Cloudflare 故障时 UI 不可达。
 
-细节与取舍见 [note](.agents/notes/proposed/feature/2026-11-29-add-cloudflare-tunnel.md)。
+细节、验证记录与取舍见 [note](.agents/notes/implemented/feature/2026-11-29-add-cloudflare-tunnel.md)。
 
 ### 每个命名空间自带的 `apply.sh`
 
@@ -129,7 +130,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 ## 约定
 
 - 只用声明式 YAML，`apiVersion` / `kind` 显式书写，缩进 2 空格。
-- 上述约定的唯一例外是 Temporal：`development` 与 `faary` 各有一份入库的 Helm values（`namespaces/development/temporal-values.yaml` 已安装；`namespaces/faary/temporal-values.yaml` 只是初始稿，未安装），由 Helm release `temporal` 管理，不进 `kustomization.yaml`，也不受 `apply.sh` 的 prune 影响；新增类似例外要单独决策并写 note。
+- 上述约定的唯一例外是 Temporal：`development` 与 `faary` 各有一份入库的 Helm values（两份都已安装：`development` 是本地集群，`faary` 是线上），由 Helm release `temporal` 管理，不进 `kustomization.yaml`，也不受 `apply.sh` 的 prune 影响；新增类似例外要单独决策并写 note。
 - 目录名与其中对象的 `metadata.name` 一致，统一 kebab-case。
 - 一个目录 = 一个可独立 apply 的单元，目录内用 `kustomization.yaml` 的 `resources` 显式列出资源，不依赖隐式加载。
 - 命名空间级对象不写 `metadata.namespace`，由应用方（`-n`、overlay 或 CD 控制器）决定。
