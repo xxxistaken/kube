@@ -20,15 +20,18 @@
 # （app.kubernetes.io/instance）和 worker 的连接地址都依赖它。
 #
 # 前提（都在集群侧，不由本仓库创建或回收）：
-#   - Secret `secrets`（同命名空间，名字已确认）里有七个键：
+#   - Secret `secrets`（同命名空间，名字已确认）里有 21 个键，分三组：
 #     `rdsHost`（Aurora 集群 writer endpoint，不含端口，供应用读取）、`rdsTemporalPassword`
 #     （PostgreSQL 用户 `temporal` 的密码，对 temporal 与 temporal_visibility 两个库都有
 #     全部权限）、`rdsFaaryPassword`（应用库 `faary`）、`rdsFaaryUri`（完整的
-#     `postgres://…/faary` 连接串，含账号密码，供业务容器直接注入）、`aiBase` / `aiKey` /
-#     `aiModel`（OpenAI 兼容 API 的 base URL、密钥与模型名，供业务 worker 调模型）。后五个
-#     Temporal 都不用。Temporal 的 connectAddr 已直接写在下方 values 里，不再需要从 Secret 注入。
+#     `postgres://…/faary` 连接串，含账号密码，供业务容器直接注入）；`aiBase` / `aiKey` /
+#     `aiModel`（OpenAI 兼容 API 的 base URL、密钥与模型名，供业务 worker 调模型）；以及
+#     第三方集成键 `sendBlue*`（4）、`whatsApp*`（4）、`tiktok*`（3）、`instagram*`（3）。除
+#     `rdsTemporalPassword` 外 Temporal 都不用。Temporal 的
+#     connectAddr 已直接写在下方 values 里，不再需要从 Secret 注入。
 #     `rdsFaaryUri` 的约定见 .agents/notes/implemented/feature/2026-11-30-add-faary-rds-faary-uri.md。
 #     `aiBase` / `aiKey` / `aiModel` 的约定见 .agents/notes/implemented/feature/2026-11-30-add-faary-ai-credentials.md。
+#     第三方集成键的约定见 .agents/notes/implemented/feature/2026-11-30-add-faary-third-party-integration-credentials.md。
 #     Secret 的值不能带结尾换行（用 printf / --from-literal 写入），否则会 
 #     `password authentication failed`。
 #   - Aurora Serverless v2 PostgreSQL 里 `temporal`、`temporal_visibility` 两库已存在
