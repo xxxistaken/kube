@@ -33,7 +33,7 @@ Status: implemented
 
 | 变量 | 来源 |
 | --- | --- |
-| `DATABASE_URL` | `secretKeyRef secrets/rdsFaaryUri` |
+| `DATABASE_URL` | 各服务自己的 URI 键：`secretKeyRef secrets/rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`（2026-11-30 起按服务拆库，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)） |
 | `HTTP_ADDR` | 字面量 `:8000` |
 | `GRPC_ADDR` | 字面量 `:50050` |
 | `APP_ENV` | 字面量 `production` |
@@ -53,14 +53,14 @@ command:
   - up
 ```
 
-`-direction up` 是镜像内 `cmd/migrate` 的 flag；迁移目录由镜像 ENV `MIGRATIONS_DIR=/app/migrations` 决定，所以 init 仍只需要 `DATABASE_URL`。init 容器只注入 `DATABASE_URL`（`secrets/rdsFaaryUri`），不注入公共变量，也没有探针与端口。迁移在应用容器启动前完成；Pod 重启（含扩容、滚动更新）会再跑一次，已是最新版本时由迁移工具的 `no change` 处理。
+`-direction up` 是镜像内 `cmd/migrate` 的 flag；迁移目录由镜像 ENV `MIGRATIONS_DIR=/app/migrations` 决定，所以 init 仍只需要 `DATABASE_URL`。init 容器只注入 `DATABASE_URL`（该服务自己的 `rdsFaary*Uri` 键），不注入公共变量，也没有探针与端口。迁移在应用容器启动前完成；Pod 重启（含扩容、滚动更新）会再跑一次，已是最新版本时由迁移工具的 `no change` 处理。
 
 ## 已知限制（上线前必须核对）
 
-以下两点是与本仓库能看到的应用代码仍然存在的冲突；这里记录现状，避免把“清单已写好”误当成“可以直接 apply”：
+下面是与本仓库能看到的应用代码仍然存在的冲突；这里记录现状，避免把“清单已写好”误当成“可以直接 apply”：
 
 1. **`APP_ENV=production` 还缺应用侧必填变量**。当前源码在 production 下会校验：`account` 需要 `GRPC_AUTH_TOKEN`、`CODE_HASH_KEY`，且 `SMS_STUB_ENABLED` 必须为 false；`message` 需要 `GRPC_AUTH_TOKEN`、`GRPC_CLIENT_TOKEN`、`WEBSITE_URL`；`tools` 需要 `GRPC_AUTH_TOKEN`。这些既不在用户给的环境变量清单里，也没有对应的 Secret 键，所以清单没有注入；按当前镜像启动会在配置校验阶段退出。另外 `account` 的 `SMS_STUB_ENABLED=false` 会走到“没有 production SMS adapter”的硬错误，等于该服务目前无法以 production 模式运行，需要应用侧或镜像侧先解决。
-2. **三个服务共用 `rdsFaaryUri` 指向的同一个 `faary` 库**，而三个镜像里的迁移工具默认都用同名的 `schema_migrations` 表、迁移版本号又各自从 1 开始。首次/并发迁移会互相覆盖版本记录，甚至把 A 服务的迁移当成 B 服务的已应用版本。需要应用侧为每个服务配置独立 schema/表名或独立数据库，或改用其他迁移编排方式。
+此前记录的“三个服务共用同一个 `faary` 库、迁移工具共用 `schema_migrations` 表”冲突已在 2026-11-30 消除：每个服务改用独立库与登录用户（`faary_account` / `faary_message` / `faary_tools`），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。
 
 ## Alternatives considered
 
@@ -94,5 +94,6 @@ command:
 - `kubectl kustomize namespaces/faary` 渲染出 Namespace、两个 NetworkPolicy（`services-allow-cloudflared` 与 `temporal-web-allow-cloudflared`）、三个 Service 与七个 Deployment（三个新服务 + 四个 `agent-worker`）；
 - `kubectl create --dry-run=client -f <渲染结果>` 与 `kubectl apply --dry-run=server -n default -f <渲染结果>` 都通过（本地 OrbStack 集群没有 `faary` 命名空间，server dry-run 落在 `default`，只校验 API schema，未创建任何对象）；
 - `init` 容器的 `command` 从 `-path /app/migrations up` 改为 `-direction up`（镜像内 `cmd/migrate` 只认该 flag，迁移目录由 `MIGRATIONS_DIR` 决定），重新渲染并用 client/server dry-run 校验通过；
+- 把三个服务的 `DATABASE_URL` 从 `rdsFaaryUri` 改为各自的 `rdsFaary*Uri` 键后重新渲染，client dry-run 通过（2026-11-30，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)）；
 - `bash -n namespaces/faary/apply.sh` 通过；
-- **未在线上 apply，也未拉取镜像**：init 迁移能否跑通、`APP_ENV=production` 的配置校验、三个迁移共用 `schema_migrations` 的冲突、以及 NetworkPolicy 的实际拦截效果（依赖 CNI），都要在人工应用后才会暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/account -c migrate`，另两个同理），再看主容器日志。
+- **未在线上 apply，也未拉取镜像**：init 迁移能否跑通、`APP_ENV=production` 的配置校验，以及 NetworkPolicy 的实际拦截效果（依赖 CNI），都要在人工应用后才会暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/account -c migrate`，另两个同理），再看主容器日志。

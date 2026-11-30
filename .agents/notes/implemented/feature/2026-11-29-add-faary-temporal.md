@@ -23,7 +23,7 @@ Status: implemented
 - **两个 datastore、两个库**：default → `temporal`、visibility → `temporal_visibility`，都是 `pluginName: postgres12`、`createDatabase: false`（库已存在）+ `manageSchema: true`（schema Job 只建/升级表）。**不能合并成一个库**：PostgreSQL 的 `schema_version` 表以 `(version_partition, db_name)` 为键，而 chart 1.8.0 / Temporal 1.32.2 的主库与 visibility schema 版本号不同（`1.19` / `1.14`），共用一库会互相覆盖版本行，升级时 `VerifyVersion` 失败。
 - **连接池**：default `maxConns: 15` / `maxIdleConns: 5`，visibility `10` / `4`，`maxConnLifetime: "30m"`。池是每个 server Pod 各建一份；1 副本阶段 4 个 server Pod 的上界约 100 条（扩回 3/3/3/2 后约 275），稳态远低于此。`maxIdleConns` 刻意小于 `maxConns`：两者相等时连接只增不减，Aurora 缩到 min ACU 时容易内存吃紧。`maxConnLifetime` 比默认 1h 短，故障切换后更快换新连接。
 - **数据库 TLS**：两个 datastore 都 `tls.enabled: true` + `enableHostVerification: false`，等价于 `sslmode=require`（加密但不对 writer endpoint 做主机名校验；verify-full 需要把 RDS CA 挂进 Pod）。
-- **密码与主机**：密码用 `existingSecret` / `secretKey: rdsTemporalPassword`，chart 只渲染成 `secretKeyRef`（`TEMPORAL_DEFAULT_STORE_PASSWORD` / `TEMPORAL_VISIBILITY_STORE_PASSWORD`），ConfigMap 里是 `{{ env ... }}` 占位，密码明文不入库。`existingSecret` 指向同命名空间的 Secret `secrets`（名字已确认）。两个 `connectAddr` 直接写 Aurora **集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432`——最初用 `<AURORA_WRITER_ENDPOINT>` 占位符、安装时 `--set` 从 `rdsHost` 注入，2026-11-29 用户明确要求改为明文入库。**必须用集群 writer endpoint，不能用实例 endpoint**（`prod-1-instance-1.…`）：后者固定在单台实例上，故障切换后会变成 reader，写入失败；见下方「更新」。
+- **密码与主机**：密码用 `existingSecret` / `secretKey: rdsTemporalPassword`，chart 只渲染成 `secretKeyRef`（`TEMPORAL_DEFAULT_STORE_PASSWORD` / `TEMPORAL_VISIBILITY_STORE_PASSWORD`），ConfigMap 里是 `{{ env ... }}` 占位，密码明文不入库。`existingSecret` 指向同命名空间的 Secret `secrets`（名字已确认）。两个 `connectAddr` 直接写 Aurora **集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432`——最初用 `<AURORA_WRITER_ENDPOINT>` 占位符、安装时 `--set` 从 Secret 的 host 键注入，2026-11-29 用户明确要求改为明文入库。**必须用集群 writer endpoint，不能用实例 endpoint**（`prod-1-instance-1.…`）：后者固定在单台实例上，故障切换后会变成 reader，写入失败；见下方「更新」。
 - **frontend 不开 TLS**：Python worker 侧 `Client.connect(...)` 没有 TLS 参数，frontend 一旦启用 mTLS/TLS 就连不上（需要改代码）。server 内部通信（`server.tls.internode`）可以另行开启，不影响 worker。
 - **UI**：`web.replicaCount: 1`，`web.image.tag: "2.58.1"`（沿用 development 的 pin：chart 默认的 2.56.1 在 Chrome 158+ 因 CSP 整页白屏，理由见 [development Temporal note](2026-11-24-add-development-temporal.md)）。**不带** development 的 `TEMPORAL_CSRF_COOKIE_INSECURE=true`——那是无 TLS 本地开发的降级。
 - **UI 的对外访问**：不在 chart 里开 `web.ingress`，也不设 `TEMPORAL_AUTH_*`；`temporal.faary.ai` 由 `namespaces/cloudflare/` 的 cloudflared 隧道 + Cloudflare Access 提供（见 [cloudflare tunnel note](2026-11-29-add-cloudflare-tunnel.md)）。Access 只保护浏览器入口，frontend 的 gRPC 仍然匿名。
@@ -47,8 +47,8 @@ helm upgrade --install temporal temporal \
 |---|---|
 | 集群 | AWS EKS；region `us-east-1`（用户口述写作 `us-east1`，不是合法 region 名） |
 | 数据库 | Aurora Serverless v2 PostgreSQL，端口 5432，**不**挂 RDS Proxy |
-| 库 | `temporal`（default store）、`temporal_visibility`（visibility store）、`faary`（应用库，Temporal 不用）；三库都已存在 |
-| Secret | 命名空间 `faary` 的 Secret `secrets`，键 `rdsHost`（集群 writer endpoint，不含端口）、`rdsTemporalPassword`（用户 `temporal`，对前两库有全部权限）、`rdsFaaryPassword`（应用库 `faary`）、`rdsFaaryUri`（完整应用库连接串，供业务容器直接注入，见 [faary `rdsFaaryUri` note](2026-11-30-add-faary-rds-faary-uri.md)） |
+| 库 | `temporal`（default store）、`temporal_visibility`（visibility store），以及业务库 `agent_worker` / `faary_account` / `faary_message` / `faary_tools`（Temporal 不用；2026-11-30 起按服务拆开，此前是单一应用库 `faary`） |
+| Secret | 命名空间 `faary` 的 Secret `secrets`，Temporal 只用 `rdsTemporalPassword`（用户 `temporal`，对前两库有全部权限）；业务库的键 2026-11-30 按服务拆分（`rdsAgentWorker*` 与 `rdsFaary*Uri`，没有单独的 host 键），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md) |
 | 负载 | workflow id `dispatch-{uid}`，**一批消息一个 run、处理完就 close**；每条消息约 12~16 个 action、约 40 个 history event；每轮 1~2 次模型调用（activity `start_to_close` 5min、`heartbeat_timeout` 10s），每轮把整段会话作为 activity 结果写进 history |
 | T1 量级 | 50 并发用户 × 1 条/分（峰值 50 条/分 ≈ 0.83 条/秒）× 单轮 20s；调研折算 **约 0.6 round/s**、4 WFT/s、约 10 actions/s、history 约 3 GB/天（原始）、并发模型调用约 13 |
 | 数据库容量 | 用户当前 min/max ACU = 1/8；建议 **min 2 / max 8**（1 ACU = 2 GiB，min 1 在连接多、scanner 跑起来时内存很紧），预估约 $140~190/月 |
@@ -61,9 +61,9 @@ helm upgrade --install temporal temporal \
 
 - `namespaces/faary/temporal-values.yaml` 的两个 `connectAddr` 从
   `<AURORA_WRITER_ENDPOINT>:5432` 改为集群 writer endpoint 的 `:5432`；安装命令不再需要
-  `rdsHost` + `--set` 注入。
+  Secret 的 host 键 + `--set` 注入。
 - README、PROJECT_STRUCTURE、values 注释同步改为集群 writer endpoint，并写明不要用实例 endpoint。
-- Secret `secrets` 的 `rdsHost` 仍保留（应用侧读取），其值也应是集群 writer endpoint；密码键不变。
+- Secret `secrets` 里的 host 键（`rdsHost`）在当时仍保留、供应用侧读取；2026-11-30 用户重做 Secret 后已没有该键，业务 URI 自带 host，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。
 - 这推翻了本 note 原先“endpoint 只从 Secret 注入”的取舍：endpoint 是基础设施信息，
   不是凭据；代价是换集群时要改 git 里的文件，且主机名对仓库读者可见。安全边界仍由
   Aurora 安全组与 `rdsTemporalPassword` 决定。
@@ -104,7 +104,7 @@ helm upgrade --install temporal temporal \
 ## Consequences
 
 - **内部测试阶段全部单副本**：任一角色 Pod 重启、OOM 或节点 drain 都会让该角色短暂不可用（worker 会收到连接错误并自动重连，workflow 不丢）；对外测试前先扩回 3 副本再放人进来。扩副本只改 `replicas`，不重建 Pod，history shard 会在新 Pod 间重新分摊，只有秒级抖动。
-- **endpoint 明文**：Aurora 集群 writer endpoint 提交在 git 里（用户要求），任何能读仓库的人都能得知数据库主机名；它不含凭据，真正的访问控制靠 Aurora 安全组与密码。集群 writer endpoint 会跟随故障切换，实例级切换不需要改 values；但更换/重建集群时要同步改 values 与 Secret `secrets` 的 `rdsHost`。
+- **endpoint 明文**：Aurora 集群 writer endpoint 提交在 git 里（用户要求），任何能读仓库的人都能得知数据库主机名；它不含凭据，真正的访问控制靠 Aurora 安全组与密码。集群 writer endpoint 会跟随故障切换，实例级切换不需要改 values；但更换/重建集群时要同步改 values 的两个 `connectAddr` 与 Secret 里四条业务 URI 的主机部分（2026-11-30 起不再有 `rdsHost` 键，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)）。
 - **Secret 值不能带换行**：`secrets` 里的值如果有结尾换行，Temporal 会报 `password authentication failed`；写入时用 `printf` / `--from-literal`（本机可用 `~/.local/bin/stdin-b64` 生成无换行的 base64）。
 - **Schema Job 的 DDL 权限**：visibility schema 需要 `CREATE EXTENSION btree_gin` 与 `CREATE FUNCTION convert_ts(...)`；失败时让 DBA 用 `rds_superuser` 手工执行 `CREATE EXTENSION IF NOT EXISTS btree_gin;` 后重跑升级。schema Job 的 `backoffLimit` 是 100，权限错误会重试较久才判失败。
 - **Aurora 容量**：min ACU 仍是 1 时，连接数上来、scanner 跑起来会有内存压力；建议先调到 min 2。ACU 与成本强相关（调研估算约 $140~190/月），调大前先看监控。

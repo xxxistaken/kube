@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-`faary` 里已经有 Temporal（Helm release）、Secret `secrets`，以及由人在集群侧维护的 ServiceAccount `agent-worker`（见 [SA note](../architecture/2026-11-30-add-faary-agent-worker-service-account.md)），但业务侧还没有任何工作负载清单。`xxxistaken-agent` 的四个进程（`bridge`、`dispatcher`、`activities`、`sub-task-demo`）需要以同一镜像、不同入口跑在集群里，共用 S3 读写身份，启动前还要把 `xxxistaken-agent` 仓库里的 `migrations/` 应用到 Aurora 的应用库 `faary`。
+`faary` 里已经有 Temporal（Helm release）、Secret `secrets`，以及由人在集群侧维护的 ServiceAccount `agent-worker`（见 [SA note](../architecture/2026-11-30-add-faary-agent-worker-service-account.md)），但业务侧还没有任何工作负载清单。`xxxistaken-agent` 的四个进程（`bridge`、`dispatcher`、`activities`、`sub-task-demo`）需要以同一镜像、不同入口跑在集群里，共用 S3 读写身份，启动前还要把 `xxxistaken-agent` 仓库里的 `migrations/` 应用到 Aurora 的 `agent_worker` 库（2026-11-30 起业务库按服务拆开，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)）。
 
 如果这些 Deployment 不入库，它们与 README 已约定的 Secret 键名、Temporal 地址、S3 bucket、SA 名就会在另一处维护，换环境或轮换凭据时容易只改一半；四个进程的公共配置（镜像、init 迁移、SA、bucket）也会各写一份、慢慢漂移。
 
@@ -26,7 +26,7 @@ Status: implemented
 1. **镜像与入口**：应用镜像统一为 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1`。`worker.dockerfile` 有意不设 ENTRYPOINT（同一镜像给多个进程用），因此每个 Deployment 用 `command` 指定入口（Kubernetes 的 `command` 覆盖镜像 ENTRYPOINT），不写 `args`。
 2. **身份**：统一 `serviceAccountName: agent-worker`。S3 权限来自它的 EKS Pod Identity 关联，SA 与 IAM 关联都由人维护、不在本清单里（[SA note](../architecture/2026-11-30-add-faary-agent-worker-service-account.md)）。没有把 `automountServiceAccountToken` 关掉：Pod Identity 的 projected token 不依赖默认挂载，但保留默认值避免给以后的凭据链用法埋坑。
 3. **副本**：全部 `replicas: 1`（内部测试阶段）；扩容只改这一行。
-4. **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。服务专属变量沿用 README「`faary` 的 Secret `secrets` 与业务容器」的约定：activities 用 `rdsHost` / `rdsFaaryPassword`，dispatcher 用 `aiBase` / `aiKey` / `aiModel`；`MESSAGE_SERVICE` 固定为 `message:50050`（服务名 `message` + 显式端口，不依赖应用缺省端口）。
+4. **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。服务专属变量沿用 README「`faary` 的 Secret `secrets` 与业务容器」的约定：activities 用 `rdsAgentWorkerPassword`（`DB_PASSWORD`）与 `rdsAgentWorkerUri`（init 迁移），dispatcher 用 `aiBase` / `aiKey` / `aiModel`；`MESSAGE_SERVICE` 固定为 `message:50050`（服务名 `message` + 显式端口，不依赖应用缺省端口）。activities 的 `DB_USER` / `DB_NAME` 都是 `agent_worker`，`DB_HOST` 用明文 writer endpoint（Secret 没有单独的 host 键），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。
 
 ## 数据库迁移
 
@@ -34,7 +34,7 @@ Status: implemented
 
 - DB 访问集中在 activities 的 database / subtask activity：`psycopg` 只被 `schedule/activities/database_activities.py`、`schedule/activities/subtask_activities.py` 与 `worker/activities.py` 引用；dispatcher / sub-task-demo 的 DB 读写走 Temporal activity，bridge 用 `client.execute_activity(..., task_queue="activities")`，三个进程的 Pod 里都没有数据库连接。
 - 镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`，由 `migration.dockerfile` 从 `migrate/migrate:v4.20.1` 构建，ENTRYPOINT 是 `migrate -path /migrations`，SQL 已 COPY 进镜像；
-- 这里只补 `-database $(RDS_FAARY_URI) up`，URI 由 `secretKeyRef secrets/rdsFaaryUri` 注入到同容器环境变量 `RDS_FAARY_URI`（Kubernetes 在 `args` 里展开 `$(VAR)`）；
+- 这里只补 `-database $(RDS_AGENT_WORKER_URI) up`，URI 由 `secretKeyRef secrets/rdsAgentWorkerUri` 注入到同容器环境变量 `RDS_AGENT_WORKER_URI`（Kubernetes 在 `args` 里展开 `$(VAR)`）；URI 指向 `agent_worker` 库与用户；
 - schema 在 activities 的 Pod 启动前就绪；其余三个进程的 DB 调用都经 Temporal 到达 activities，不会先于它触达表。
 - activities 扩到多副本时，多 Pod 同时启动由 golang-migrate 的 PostgreSQL advisory lock（默认 `-lock-timeout` 15s）串行，已是最新版本时是 no-op。
 - 前提：`migrations/` 的文件名必须符合 golang-migrate 的 `<version>_<name>.{up,down}.sql` 格式（当前是 `00001_init.{up,down}.sql`）。
@@ -56,6 +56,7 @@ Status: implemented
 - `bash -n namespaces/faary/apply.sh` 通过；
 - 移除 dispatcher / sub-task-demo / bridge 的 init 容器后重新渲染、client 与 server dry-run 再次通过（2026-11-30）；
 - 把 `agent-bridge` 与 `agent-worker-activities` 的 `MESSAGE_SERVICE` 从 `message` 改成 `message:50050` 后重新渲染，`kubectl kustomize namespaces/faary` 中两处值均为 `message:50050`，client 与 server dry-run 再次通过（2026-11-30）；
+- 把 activities 的 `DB_*` 与 init 迁移切到 `agent_worker` 的键（`rdsAgentWorkerPassword` / `rdsAgentWorkerUri`、`DB_USER` / `DB_NAME=agent_worker`、`DB_HOST` 用明文 writer endpoint）后重新渲染，client dry-run 通过（2026-11-30，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)）；
 - **未在线上 apply**：镜像拉取、init 迁移、worker 连 Temporal / Aurora / S3 / 消息服务都需要人工应用后验证。连消息服务的端口（`50050`）同样只在应用后由 bridge / activities 的日志暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/agent-worker-activities -c migrate`）再确认 worker 就绪。
 
 ## Alternatives considered

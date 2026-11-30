@@ -8,9 +8,9 @@
 # 与子命令 `up`。只有本进程直接访问数据库，因此迁移 init 只挂在这里；扩到多副本
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
-# 前提：同命名空间存在 Secret `secrets`（键 rdsFaaryUri / rdsHost / rdsFaaryPassword），
-# 由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount `agent-worker` 的
-# EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+# 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
+# 用户与库都是 agent_worker），由人在集群侧维护，不由本单元创建或回收。S3 走
+# ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -43,14 +43,14 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - -database
-            - "$(RDS_FAARY_URI)"
+            - "$(RDS_AGENT_WORKER_URI)"
             - up
           env:
-            - name: RDS_FAARY_URI
+            - name: RDS_AGENT_WORKER_URI
               valueFrom:
                 secretKeyRef:
                   name: secrets
-                  key: rdsFaaryUri
+                  key: rdsAgentWorkerUri
           resources:
             requests:
               cpu: 100m
@@ -75,21 +75,21 @@ spec:
               value: temporal-frontend:7233
             - name: S3_BUCKET
               value: agent-backup-783037964060-us-east-1-an
-            # activities 负责 database activities，因此需要应用库连接参数。
+            # activities 负责 database activities，因此需要数据库连接参数。
+            # Secret 里本服务的数据库凭据只有 agent_worker 的整条 URI 与密码、没有 host 键，
+            # 所以 host 沿用 Temporal values 里同一串 Aurora 集群 writer endpoint
+            # （明文入库；不要换成实例 endpoint，故障切换后会变成 reader）。
             - name: DB_HOST
-              valueFrom:
-                secretKeyRef:
-                  name: secrets
-                  key: rdsHost
+              value: prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com
             - name: DB_USER
-              value: faary
+              value: agent_worker
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: secrets
-                  key: rdsFaaryPassword
+                  key: rdsAgentWorkerPassword
             - name: DB_NAME
-              value: faary
+              value: agent_worker
             - name: DB_SSL_MODE
               value: disable
             - name: MESSAGE_SERVICE

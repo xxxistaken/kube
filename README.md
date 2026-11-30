@@ -69,8 +69,8 @@ helm upgrade --install temporal temporal \
 线上环境的事实（用户提供，依据与验收记录见 [note](.agents/notes/implemented/feature/2026-11-29-add-faary-temporal.md)）：
 
 - **集群**：AWS EKS，region `us-east-1`（口述常写作 `us-east1`，不是合法的 AWS region 名）。
-- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。`faary` 是应用库，Temporal 不碰它。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
-- **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 的键（`rdsHost`、`rdsTemporalPassword`、`rdsFaaryPassword`，以及业务容器直接使用的完整连接串 `rdsFaaryUri`）见下文「`faary` 的 Secret `secrets` 与业务容器」一节。
+- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。业务库则按服务拆成 `agent_worker` / `faary_account` / `faary_message` / `faary_tools`（Temporal 都不碰；2026-11-30 之前的单一应用库 `faary` 已不再被任何清单引用）。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
+- **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 的数据库键（`rdsTemporalPassword`，以及按服务拆开的 `rdsAgentWorker*` 与 `rdsFaary*Uri`）见下文「`faary` 的 Secret `secrets` 与业务容器」一节。
 - **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
 - **Secret 注意**：`secrets` 里的值不能带结尾换行（`echo ... | base64` 会带上），否则 Temporal 会报 `password authentication failed`；用 `printf` / `kubectl create secret --from-literal` 写入。
 - **网络**：节点在 `eks-private-*` 私有子网（1b/1c/1d/1f），**没有公网 IP**，出网经单个 NAT Gateway（AZ 1b）；Aurora 安全组放行节点 SG 与 `172.31.100.0/22` 到 5432。以后面向公众的服务走 Auto Mode 的 ALB（public 子网已打 `role/elb` 标签），节点不接收公网入站。详见 [生产网络 note](.agents/notes/implemented/architecture/2026-11-30-production-network-private-nodes.md)。
@@ -88,19 +88,21 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 23 个，先列数据库与模型接入，第三方集成见本节后半。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库凭据（Temporal 的 `rdsTemporalPassword`，以及按服务拆开的 `rdsAgentWorker*` 与 `rdsFaary*Uri` 五个键，见下表）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 25 个，先列数据库与模型接入，第三方集成见本节后半。
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
-| `rdsHost` | Aurora 集群 writer endpoint，不含端口 | 需要自行拼连接串的应用 |
 | `rdsTemporalPassword` | PostgreSQL 用户 `temporal` 的密码（对 `temporal` / `temporal_visibility` 两库有全部权限） | Temporal server |
-| `rdsFaaryPassword` | 应用库 `faary` 的密码 | 需要自行拼连接串的应用 |
-| `rdsFaaryUri` | 完整连接串 `postgres://<user>:<password>@<writer-endpoint>:5432/faary`（含账号密码，可能带 `sslmode` 等查询参数） | 业务容器，直接注入 |
+| `rdsAgentWorkerPassword` | 用户 `agent_worker` 的密码（库 `agent_worker`） | `agent-worker-activities` 的 `DB_PASSWORD` |
+| `rdsAgentWorkerUri` | 完整连接串 `postgres://agent_worker:<password>@<writer-endpoint>:5432/agent_worker`（含账号密码，可能带 `sslmode` 等查询参数） | `agent-worker-activities` 的 init 迁移 |
+| `rdsFaaryAccountUri` | 完整连接串，用户与库都是 `faary_account` | `account`（init 迁移与主容器） |
+| `rdsFaaryMessageUri` | 完整连接串，用户与库都是 `faary_message` | `message`（init 迁移与主容器） |
+| `rdsFaaryToolsUri` | 完整连接串，用户与库都是 `faary_tools` | `tools`（init 迁移与主容器） |
 | `aiBase` | OpenAI 兼容 API 的 base URL（原样传给 OpenAI SDK 的 `base_url`，按 provider 文档写全，通常含 `/v1` 版本段） | 业务 worker `dispatcher` |
 | `aiKey` | 上述 API 的密钥 | 业务 worker `dispatcher` |
 | `aiModel` | 要使用的模型名 | 业务 worker `dispatcher` |
 
-业务容器连应用库时**直接用 `rdsFaaryUri`**，不用再拿 `rdsHost` + `rdsFaaryPassword` 拼：
+每个服务连自己的库时**直接用对应服务的 URI 键**，不用再拿 host + 密码拼（以 `account` 为例）：
 
 ```yaml
 env:
@@ -108,17 +110,20 @@ env:
     valueFrom:
       secretKeyRef:
         name: secrets
-        key: rdsFaaryUri
+        key: rdsFaaryAccountUri   # message → rdsFaaryMessageUri，tools → rdsFaaryToolsUri
 ```
+
+`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量，因此 `DB_HOST` 写成明文 writer endpoint、`DB_USER` / `DB_NAME` 为 `agent_worker`、`DB_PASSWORD` 取自 `rdsAgentWorkerPassword`，init 迁移用 `rdsAgentWorkerUri`（见下一节）。
 
 环境变量名由应用决定（示例为 `DATABASE_URL`），这里只约定键名。注意：
 
 - **必须是集群 writer endpoint**（`prod-1.cluster-…`），不是实例 endpoint `prod-1-instance-1.…`：故障切换后实例 endpoint 会变成 reader，写入失败。与 Temporal 的两个 `connectAddr` 同一规则。
 - 密码含 `@` / `:` / `/` / `#` / `?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
-- `rdsFaaryUri` 与 `rdsFaaryPassword` 是同一密码的两种表示，轮换时必须一起更新。
+- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；四个业务 URI 各自独立轮换。
 - Secret 的值不能带结尾换行（`echo | base64` 会带上），用 `printf` / `--from-literal` 写入。
 - 环境变量不会热更新：改 Secret 之后要重启（或滚动更新）使用它的工作负载。
-- 该 URI 含明文凭据，**不要**复制进仓库、文档、日志或 Issue；本仓库只记录键名与形状。
+- 四个 URI 都含明文凭据，**不要**复制进仓库、文档、日志或 Issue；本仓库只记录键名与形状。
+- 每个服务一个库、一个登录用户：三个 Go 服务的迁移不再共用 `schema_migrations`，权限与轮换也互相独立。
 
 业务 worker 的模型接入走同一 Secret 的三个 `ai*` 键，注入 worker 读取的 `AI_BASE` / `AI_KEY` / `AI_MODEL`：
 
@@ -187,12 +192,12 @@ env:
 | `tools` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.1` | 同上 |
 
 - **入口**：三个镜像都自带 ENTRYPOINT（`account-server` / `message-server` / `tools-server`），主容器不覆盖 `command`。Service 直接暴露容器监听的两个端口：`http` `8000`（`HTTP_ADDR=:8000`）与 `grpc` `50050`（`GRPC_ADDR=:50050`，现有 `agent-bridge` / `agent-worker-activities` 的 `MESSAGE_SERVICE=message:50050` 就指向它）。
-- **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（`secretKeyRef secrets/rdsFaaryUri`）。
-- **公共环境变量**（三个服务都注入）：`DATABASE_URL`（`rdsFaaryUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
+- **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（各自服务的 URI 键：`rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）。
+- **公共环境变量**（三个服务都注入）：`DATABASE_URL`（分别 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
-- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 还缺应用必填的 `GRPC_AUTH_TOKEN` 等变量（`account` 甚至没有 production SMS adapter）；三个服务又共用 `faary` 库的 `schema_migrations`。这些都会在主容器启动时暴露，需要先确认或补齐。
+- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 还缺应用必填的 `GRPC_AUTH_TOKEN` 等变量（`account` 甚至没有 production SMS adapter），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
 
@@ -208,7 +213,8 @@ env:
 - **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1`，由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
 - **副本**：全部 `replicas: 1`（内部测试阶段），扩容只改这一行。
 - **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。
-- **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连应用库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_FAARY_URI) up`，URI 取自 `secrets/rdsFaaryUri`。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
+- **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连数据库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_WORKER_URI) up`，URI 取自 `secrets/rdsAgentWorkerUri`（用户与库都是 `agent_worker`）。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
+- **数据库参数（仅 activities）**：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 取自 `secrets/rdsAgentWorkerPassword`、`DB_SSL_MODE=disable`；`DB_HOST` 直接用明文 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`（Secret 已没有单独的 host 键）。init 迁移用的 URI 是 `rdsAgentWorkerUri`。
 - **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
 - **`MESSAGE_SERVICE=message:50050`** 是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口。

@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-线上业务 `xxxistaken-agent` 的 `dispatcher` worker 要用一个 OpenAI 兼容 API 调模型：它需要 base URL、API 密钥与模型名三个参数（CLI/env 为 `--ai-base` / `--ai-key` / `--ai-model`，环境变量 `AI_BASE` / `AI_KEY` / `AI_MODEL`，见 `src/xxxistaken_agent/worker/dispatcher.py`）。`faary` 命名空间的 Secret `secrets` 此前只有数据库相关的键（`rdsHost`、`rdsTemporalPassword`、`rdsFaaryPassword`、`rdsFaaryUri`，见 [faary 应用库连接串 note](2026-11-30-add-faary-rds-faary-uri.md)），没有约定 AI 接入信息的来源。
+线上业务 `xxxistaken-agent` 的 `dispatcher` worker 要用一个 OpenAI 兼容 API 调模型：它需要 base URL、API 密钥与模型名三个参数（CLI/env 为 `--ai-base` / `--ai-key` / `--ai-model`，环境变量 `AI_BASE` / `AI_KEY` / `AI_MODEL`，见 `src/xxxistaken_agent/worker/dispatcher.py`）。`faary` 命名空间的 Secret `secrets` 此前只有数据库相关的键（`rdsTemporalPassword` 与 `rdsFaary*` 等；键集在 2026-11-30 按服务拆分过，见 [faary RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)），没有约定 AI 接入信息的来源。
 
 如果部署时把 base URL、模型名写进清单、把密钥另放一处，同一份接入配置就分成两个来源：换 provider、换模型或轮换密钥时要同时改多处，漏改只会表现为运行时的 400/401；密钥一旦写进仓库清单就是永久的历史泄露。所以需要像数据库凭据一样，把三项都收进同一个由人在集群侧维护的 Secret，并约定键名，让部署清单只做 `secretKeyRef`。
 
@@ -18,7 +18,7 @@ Status: implemented
 | `aiKey` | 上述 API 的密钥 | 业务 worker `dispatcher` → `AI_KEY` |
 | `aiModel` | 要使用的模型名 | 业务 worker `dispatcher` → `AI_MODEL` |
 
-- **键名**沿用 Secret 现有的 camelCase 风格（`rdsHost`、`rdsFaaryUri`），全小写开头。
+- **键名**沿用 Secret 现有的 camelCase 风格（`rdsTemporalPassword`、`rdsFaaryAccountUri`），全小写开头。
 - **归属**：与现有键相同——Secret 由人在集群侧维护，`apply.sh` 不创建也不回收，`--list-prune` 不报告它。
 - **消费方式**：worker 的 Deployment 用 `secretKeyRef` 把三个键注入它读取的环境变量（变量名由应用决定，这里是 `dispatcher.py` 的 `envvar`）：
 

@@ -45,7 +45,7 @@ Status: implemented
 - **把非密钥（`sendBlueFromNumber`、`whatsAppPhoneNumberId`、`tiktokClientKey`、`instagramAppId`、`instagramConfigId`、`instagramRedirectUri`、`tiktokRedirectUri`）放 ConfigMap，只把密钥留 Secret**——更符合最小暴露原则；但这些是同一份接入配置的一半，分开后改号码/回调地址容易只改一处，且平台参数往往一起换。落选：同源、同处维护。
 - **沿用最初录入的 `instgram*` 拼写**——可以少改一次集群；但拼写错误的键会一直被应用、清单与日志复制，且与 `instagram` 的常规写法不一致。落选：在集群侧把 Secret 键改成 `instagram*` 再按新键名记录。
 - **先联调验证每个平台再写文档**——能确认用途与取值；但用户明确要求不验证，且本仓库不含应用代码、无法端到端跑通，验证成本高于收益。落选：文档只登记键名并标注「用途按键名推断」。
-- **用全大写键名与容器环境变量同名**——与 Secret 现有 camelCase 风格（`rdsHost`、`aiBase`）冲突，也把应用的变量名固化进 Secret。落选。
+- **用全大写键名与容器环境变量同名**——与 Secret 现有 camelCase 风格（`rdsTemporalPassword`、`aiBase`）冲突，也把应用的变量名固化进 Secret。落选。
 
 ## Consequences
 

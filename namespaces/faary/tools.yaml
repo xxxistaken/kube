@@ -2,7 +2,7 @@
 #
 # 镜像自带 ENTRYPOINT（/usr/local/bin/tools-server），主容器不覆盖 command。
 # 启动前用同一镜像里的 /usr/local/bin/migrate 跑一次数据库迁移：init 容器用
-# command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryUri）。
+# command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryToolsUri）。
 #
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
@@ -44,7 +44,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: secrets
-                  key: rdsFaaryUri
+                  key: rdsFaaryToolsUri
           resources:
             requests:
               cpu: 50m
@@ -72,7 +72,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: secrets
-                  key: rdsFaaryUri
+                  key: rdsFaaryToolsUri
             - name: HTTP_ADDR
               value: ":8000"
             - name: GRPC_ADDR
