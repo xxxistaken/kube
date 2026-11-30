@@ -88,7 +88,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库凭据（Temporal 的 `rdsTemporalPassword`，以及按服务拆开的 `rdsAgentWorker*` 与 `rdsFaary*Uri` 五个键，见下表）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键）、三个 gRPC 认证 token（`grpcTokenFaary*`），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 28 个，先列数据库、模型接入与 gRPC token，第三方集成见本节后半。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库凭据（Temporal 的 `rdsTemporalPassword`，以及按服务拆开的 `rdsAgentWorker*` 与 `rdsFaary*Uri` 五个键，见下表）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键）、三个 gRPC 认证 token（`grpcTokenFaary*`）、`account` 的验证码哈希密钥（`faaryAccountCodeHashKey`），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 29 个，先列数据库、模型接入、gRPC token 与哈希密钥，第三方集成见本节后半。
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
@@ -104,6 +104,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 | `grpcTokenFaaryAccount` | `account` 服务端校验入站 gRPC 的 token | `account` 的 `GRPC_AUTH_TOKEN` |
 | `grpcTokenFaaryMessage` | `message` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `message` 的 `GRPC_AUTH_TOKEN`、`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE_TOKEN` |
 | `grpcTokenFaaryTools` | `tools` 服务端校验入站 gRPC 的 token | `tools` 的 `GRPC_AUTH_TOKEN` |
+| `faaryAccountCodeHashKey` | `account` 计算验证码等凭据哈希用的密钥（`APP_ENV=production` 下必填） | `account` 的 `CODE_HASH_KEY` |
 
 每个服务连自己的库时**直接用对应服务的 URI 键**，不用再拿 host + 密码拼（以 `account` 为例）：
 
@@ -223,9 +224,10 @@ env:
 - **公共环境变量**（三个服务都注入）：`DATABASE_URL`（分别 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
 - **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`，分别引用 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（init 迁移容器不注入）；调用 message 的 `agent-worker-activities` / `agent-bridge` 用 `MESSAGE_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryMessage` 键。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
+- **`account` 额外的 `CODE_HASH_KEY`**：引用 `secrets/faaryAccountCodeHashKey`（production 必填的哈希密钥；init 迁移容器不注入）。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
-- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`GRPC_AUTH_TOKEN` 已按服务注入（2026-11-30），但 `APP_ENV=production` 仍缺应用必填的 `account` 的 `CODE_HASH_KEY`、`message` 的 `GRPC_CLIENT_TOKEN` / `WEBSITE_URL`（`account` 还没有 production SMS adapter），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
+- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`GRPC_AUTH_TOKEN`（三个服务）与 `account` 的 `CODE_HASH_KEY` 都已注入（2026-11-30），但 `APP_ENV=production` 仍缺应用必填的 `message` 的 `GRPC_CLIENT_TOKEN` / `WEBSITE_URL`，且 `account` 还没有 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
 
