@@ -88,7 +88,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 15 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 22 个，先列数据库与模型接入，第三方集成见本节后半。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 23 个，先列数据库与模型接入，第三方集成见本节后半。
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ env:
 
 #### 第三方集成凭据（SendBlue / WhatsApp / TikTok / Instagram）
 
-2026-11-30 由人在集群侧加入 Secret，共 15 个键（TikTok 的 `tiktokRedirectUri` 是首批 14 个之后同日补充的）。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准：
+2026-11-30 登记 Secret 中第三方集成相关的 16 个键（`tiktokRedirectUri` 是首批 14 个之后同日补充的；`instagramAppId` 线上早已存在，同日补登）。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准：
 
 | 键 | 内容 | 是否凭据 |
 | --- | --- | --- |
@@ -164,16 +164,35 @@ env:
 | `tiktokClientSecret` | TikTok 开放平台的 client secret | 是 |
 | `tiktokCredentialEncryptionKey` | 加密存储 TikTok 用户凭据（refresh token 等）用的密钥 | 是 |
 | `tiktokRedirectUri` | TikTok OAuth 回调地址，必须与开发者后台登记的完全一致 | 否 |
+| `instagramAppId` | Meta App ID（Instagram 登录/嵌入用的 App），与 App Secret 成对 | 否（标识） |
 | `instagramAppSecret` | Meta/Instagram App Secret，校验 webhook 签名 | 是 |
 | `instagramConfigId` | Instagram 登录/嵌入的配置 ID（OAuth `config_id`） | 否 |
 | `instagramRedirectUri` | OAuth 回调地址，必须与平台后台登记的完全一致 | 否 |
 
-- **键名是 `instagram*`**：线上最初录入时少打了一个 `a`（`instgram*`），2026-11-30 已在 Secret 里修正。代码与清单按 `instagram*` 读取；旧文档或旧日志里的 `instgram*` 只是历史残留，不要照抄。
-- 同一平台的键一起轮换、一起核对。`whatsAppToken`、`whatsAppAppSecret`、`whatsAppVerifyToken`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId` / `instagramConfigId` / `instagramRedirectUri` / `tiktokRedirectUri` 都必须与平台后台登记的完全一致（两个回调地址差一个斜杠或大小写也会被拒），否则回调验证或签名校验失败、消息进不来。
-- 本仓库清单目前不引用这 15 个键（消费方在应用侧）；新增工作负载要用时同样只写 `secretKeyRef`，不要把值复制进清单。
+- **键名是 `instagram*`**：`instagramAppSecret` / `instagramConfigId` / `instagramRedirectUri` 线上最初录入时少打了一个 `a`（`instgram*`），2026-11-30 已在 Secret 里修正；`instagramAppId` 拼写一直正确。代码与清单按 `instagram*` 读取；旧文档或旧日志里的 `instgram*` 只是历史残留，不要照抄。
+- 同一平台的键一起轮换、一起核对。`whatsAppToken`、`whatsAppAppSecret`、`whatsAppVerifyToken`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId` / `instagramAppId` / `instagramConfigId` / `instagramRedirectUri` / `tiktokRedirectUri` 都必须与平台后台登记的完全一致（两个回调地址差一个斜杠或大小写也会被拒），否则回调验证或签名校验失败、消息进不来。
+- 2026-11-30 新增的 `account` / `message` / `tools` 三个服务开始用 `secretKeyRef` 引用这些键（见下一节）；其余清单仍不引用。不要把值复制进清单。
 - 这些值同样只在 Secret 里：能读 Secret、或能 `kubectl exec` 进挂了它的 Pod 的人就能拿到；仓库、文档、日志、Issue 都不得出现值。
 - 未做校验，拼错号码、token 过期、密钥不一致只在运行时暴露（401/403、签名失败）；排查先核对 Secret 与平台后台，不要打印值。改 Secret 后要重启消费它的工作负载才生效（环境变量不热更新）。
 - 完整键表、键名变化与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-third-party-integration-credentials.md)。
+
+### `faary` 的三个业务服务（account / message / tools）
+
+2026-11-30 新增三个业务服务，每个一个 Deployment（`replicas: 1`，内部测试阶段）+ 一个 ClusterIP Service，清单分别为 [`account.yaml`](namespaces/faary/account.yaml) / [`message.yaml`](namespaces/faary/message.yaml) / [`tools.yaml`](namespaces/faary/tools.yaml)：
+
+| 服务 | 镜像 | Service 端口 |
+| --- | --- | --- |
+| `account` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/account:0.0.1` | `http` `8000`、`grpc` `50050` |
+| `message` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.1` | 同上 |
+| `tools` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.1` | 同上 |
+
+- **入口**：三个镜像都自带 ENTRYPOINT（`account-server` / `message-server` / `tools-server`），主容器不覆盖 `command`。Service 直接暴露容器监听的两个端口：`http` `8000`（`HTTP_ADDR=:8000`）与 `grpc` `50050`（`GRPC_ADDR=:50050`，现有 `agent-bridge` / `agent-worker-activities` 的 `MESSAGE_SERVICE=message:50050` 就指向它）。
+- **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（`secretKeyRef secrets/rdsFaaryUri`）。
+- **公共环境变量**（三个服务都注入）：`DATABASE_URL`（`rdsFaaryUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
+- **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
+- **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
+- **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
+- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 还缺应用必填的 `GRPC_AUTH_TOKEN` 等变量（`account` 甚至没有 production SMS adapter）；三个服务又共用 `faary` 库的 `schema_migrations`。这些都会在主容器启动时暴露，需要先确认或补齐。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
 

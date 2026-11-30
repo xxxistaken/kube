@@ -1,0 +1,212 @@
+# tools：工具调用与第三方集成服务（HTTP :8000、gRPC :50050）。
+#
+# 镜像自带 ENTRYPOINT（/usr/local/bin/tools-server），主容器不覆盖 command。
+# 启动前用同一镜像里的 /usr/local/bin/migrate 跑一次数据库迁移：init 容器用
+# command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryUri）。
+#
+# 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tools
+  labels:
+    app.kubernetes.io/name: tools
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tools
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tools
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: api
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
+        # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
+        - name: migrate
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/local/bin/migrate
+            - -direction
+            - up
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryUri
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      containers:
+        - name: tools
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+            - name: grpc
+              containerPort: 50050
+              protocol: TCP
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryUri
+            - name: HTTP_ADDR
+              value: ":8000"
+            - name: GRPC_ADDR
+              value: ":50050"
+            - name: APP_ENV
+              value: "production"
+            - name: SENDBLUE_API_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: sendBlueApiKeyId
+            - name: SENDBLUE_API_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: sendBlueApiKeySecret
+            - name: SENDBLUE_FROM_NUMBER
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: sendBlueFromNumber
+            - name: SENDBLUE_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: sendBlueSigningSecret
+            - name: WHATSAPP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: whatsAppToken
+            - name: WHATSAPP_PHONE_NUMBER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: whatsAppPhoneNumberId
+            - name: WHATSAPP_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: whatsAppAppSecret
+            - name: WHATSAPP_VERIFY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: whatsAppVerifyToken
+            - name: TIKTOK_CLIENT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: tiktokClientKey
+            - name: TIKTOK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: tiktokClientSecret
+            - name: TIKTOK_REDIRECT_URI
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: tiktokRedirectUri
+            - name: CREDENTIAL_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: tiktokCredentialEncryptionKey
+            - name: INSTAGRAM_APP_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: instagramAppId
+            - name: INSTAGRAM_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: instagramAppSecret
+            - name: INSTAGRAM_REDIRECT_URI
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: instagramRedirectUri
+            - name: INSTAGRAM_CONFIG_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: instagramConfigId
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tools
+  labels:
+    app.kubernetes.io/name: tools
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: tools
+  ports:
+    # HTTP 直接暴露容器端口，与 HTTP_ADDR=:8000 一致。
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+    # gRPC 直接暴露容器端口，与 GRPC_ADDR=:50050 一致。
+    - name: grpc
+      port: 50050
+      targetPort: grpc
+      protocol: TCP

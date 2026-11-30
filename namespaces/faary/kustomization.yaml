@@ -12,6 +12,13 @@ labels:
 resources:
   - namespace.yaml
   - temporal-web-networkpolicy.yaml
+  # account / message / tools：三个业务 HTTP+gRPC 服务，各自 Deployment + Service，
+  # 主容器用镜像默认 ENTRYPOINT，init 容器用同镜像的 /usr/local/bin/migrate 跑迁移。
+  - account.yaml
+  - message.yaml
+  - tools.yaml
+  # 三个服务只接受 cloudflare 的 8000 与同命名空间的 8000/50050 入站。
+  - services-networkpolicy.yaml
   # agent-worker 的四个业务 worker：同一镜像、不同 command，共用 ServiceAccount
   # agent-worker，各 1 副本；只有 activities 带 init 容器跑数据库迁移。
   - agent-worker-activities-deployment.yaml

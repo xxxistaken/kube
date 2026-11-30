@@ -149,9 +149,10 @@ label_value=$(sed -n 's/^[[:space:]]*managed-by:[[:space:]]*\([^[:space:]#]*\).*
 # --list-prune 检查的类型：本单元可能声明过的类型。
 # 它只影响 --list-prune 能报出哪些类型，漏列只会少报候选，不会删除任何东西。
 # 新增资源类型时记得补一行。
-# 当前目录声明了 Namespace、NetworkPolicy 与四个 agent-worker Deployment。
+# 当前目录声明了 Namespace、NetworkPolicy、三个业务 Service 与七个 Deployment。
 prune_allowlist=(
   core/v1/Namespace
+  core/v1/Service
   networking.k8s.io/v1/NetworkPolicy
   apps/v1/Deployment
 )

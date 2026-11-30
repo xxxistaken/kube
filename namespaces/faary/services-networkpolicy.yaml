@@ -1,0 +1,44 @@
+# 允许 cloudflare 命名空间的 cloudflared 访问 account / message / tools 的 HTTP 端口（8000）。
+#
+# NetworkPolicy 是“选中即隔离”：本策略一旦选中这三个服务的 Pod，除下列规则外的
+# 入站流量都会被拒绝。因此同时放行同命名空间 `faary` 的 Pod 访问 8000 / 50050，
+# 保证服务间 gRPC（如 agent-bridge / agent-worker-activities → message:50050）与
+# 同命名空间的 HTTP 调用不受影响；cloudflare 只放行 8000，不开放 gRPC。
+#
+# - `kubernetes.io/metadata.name` 是 Kubernetes 1.21+ 自动打在 Namespace 上的标签；
+# - 节点发起的流量（kubelet 探针、kubectl port-forward）按 NetworkPolicy 语义始终允许；
+# - 只有在 VPC CNI 开启 network policy 后才会真正生效（默认关闭，未开启时该策略被忽略）。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: services-allow-cloudflared
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - account
+          - message
+          - tools
+  policyTypes:
+    - Ingress
+  ingress:
+    # cloudflare 的 cloudflared → 三个服务的 HTTP 端口。
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflare
+      ports:
+        - protocol: TCP
+          port: 8000
+    # 同命名空间内部调用：HTTP 8000 与 gRPC 50050。
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: faary
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 50050
