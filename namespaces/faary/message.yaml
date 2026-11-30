@@ -5,7 +5,8 @@
 # command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryMessageUri）。
 #
 # 主容器的 GRPC_AUTH_TOKEN 取自 `secrets/grpcTokenFaaryMessage`，调用方（agent-bridge /
-# agent-worker-activities）用同一个键注入 MESSAGE_SERVICE_TOKEN。
+# agent-worker-activities）用同一个键注入 MESSAGE_SERVICE_TOKEN；它自己调 account 时用
+# GRPC_CLIENT_TOKEN（`secrets/grpcTokenFaaryAccount`）与 ACCOUNT_GRPC_ADDR=account:50050。
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
@@ -87,6 +88,16 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMessage
+            # 调 account 的 gRPC 时带的客户端 token（account 服务端校验的 GRPC_AUTH_TOKEN
+            # 就是 secrets/grpcTokenFaaryAccount，两端同一个键）。
+            - name: GRPC_CLIENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryAccount
+            # account 的 Service 名 + 显式端口，只在 faary 命名空间内解析。
+            - name: ACCOUNT_GRPC_ADDR
+              value: account:50050
             - name: SENDBLUE_API_KEY_ID
               valueFrom:
                 secretKeyRef:

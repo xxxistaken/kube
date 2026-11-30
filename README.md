@@ -101,7 +101,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 | `aiBase` | OpenAI 兼容 API 的 base URL（原样传给 OpenAI SDK 的 `base_url`，按 provider 文档写全，通常含 `/v1` 版本段） | 业务 worker `dispatcher` |
 | `aiKey` | 上述 API 的密钥 | 业务 worker `dispatcher` |
 | `aiModel` | 要使用的模型名 | 业务 worker `dispatcher` |
-| `grpcTokenFaaryAccount` | `account` 服务端校验入站 gRPC 的 token | `account` 的 `GRPC_AUTH_TOKEN` |
+| `grpcTokenFaaryAccount` | `account` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `account` 的 `GRPC_AUTH_TOKEN`、`message` 的 `GRPC_CLIENT_TOKEN` |
 | `grpcTokenFaaryMessage` | `message` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `message` 的 `GRPC_AUTH_TOKEN`、`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE_TOKEN` |
 | `grpcTokenFaaryTools` | `tools` 服务端校验入站 gRPC 的 token | `tools` 的 `GRPC_AUTH_TOKEN` |
 | `faaryAccountCodeHashKey` | `account` 计算验证码等凭据哈希用的密钥（`APP_ENV=production` 下必填） | `account` 的 `CODE_HASH_KEY` |
@@ -223,11 +223,12 @@ env:
 - **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（各自服务的 URI 键：`rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）。
 - **公共环境变量**（三个服务都注入）：`DATABASE_URL`（分别 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
-- **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`，分别引用 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（init 迁移容器不注入）；调用 message 的 `agent-worker-activities` / `agent-bridge` 用 `MESSAGE_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryMessage` 键。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
+- **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`，分别引用 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（init 迁移容器不注入）；调用 message 的 `agent-worker-activities` / `agent-bridge` 用 `MESSAGE_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryMessage` 键；`message` 调 account 时用 `GRPC_CLIENT_TOKEN` 引用 `grpcTokenFaaryAccount`（account 服务端校验的就是这个键）。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
 - **`account` 额外的 `CODE_HASH_KEY`**：引用 `secrets/faaryAccountCodeHashKey`（production 必填的哈希密钥；init 迁移容器不注入）。
+- **`message` 调 account**：`ACCOUNT_GRPC_ADDR=account:50050`（固定值，同命名空间服务名 + 显式端口）与 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount`。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
-- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`GRPC_AUTH_TOKEN`（三个服务）与 `account` 的 `CODE_HASH_KEY` 都已注入（2026-11-30），但 `APP_ENV=production` 仍缺应用必填的 `message` 的 `GRPC_CLIENT_TOKEN` / `WEBSITE_URL`，且 `account` 还没有 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
+- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`GRPC_AUTH_TOKEN`（三个服务）与 `account` 的 `CODE_HASH_KEY` 都已注入（2026-11-30），但 `APP_ENV=production` 仍缺应用必填的 `message` 的 `WEBSITE_URL`，且 `account` 还没有 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
 

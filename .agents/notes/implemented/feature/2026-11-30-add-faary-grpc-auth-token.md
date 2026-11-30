@@ -12,15 +12,16 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 
 | 键 | 使用方 | 环境变量 |
 | --- | --- | --- |
-| `grpcTokenFaaryAccount` | `account` 主容器 | `GRPC_AUTH_TOKEN` |
+| `grpcTokenFaaryAccount` | `account` 主容器的服务端校验，以及调 account 的 `message` 的客户端 token | `GRPC_AUTH_TOKEN`（account）、`GRPC_CLIENT_TOKEN`（message） |
 | `grpcTokenFaaryMessage` | `message` 主容器的服务端校验，以及调 message 的 agent-worker 进程的客户端 token | `GRPC_AUTH_TOKEN`（message）、`MESSAGE_SERVICE_TOKEN`（activities / bridge） |
 | `grpcTokenFaaryTools` | `tools` 主容器 | `GRPC_AUTH_TOKEN` |
 
-清单侧共六处 `secretKeyRef`：
+清单侧共七处 `secretKeyRef`：
 
 - `namespaces/faary/account.yaml`、`message.yaml`、`tools.yaml` 的主容器各加 `GRPC_AUTH_TOKEN`，分别指向 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`；三个 `migrate` init 容器不注入（只连数据库）。
 - `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 在既有 `MESSAGE_SERVICE=message:50050` 之后各加 `MESSAGE_SERVICE_TOKEN`，指向 `grpcTokenFaaryMessage`——与 message 服务端 `GRPC_AUTH_TOKEN` 是**同一个键**，两端从同一处取值，轮换时不会错位。`dispatcher` / `sub-task-demo` 不引用 `MESSAGE_SERVICE`，不加。
 - `account.yaml` 另加 `CODE_HASH_KEY` ← `secrets/faaryAccountCodeHashKey`（同日追加：用户在 Secret 里新增该键后要求注入；production 必填的验证码哈希密钥，init 迁移容器不注入）。
+- `message.yaml` 另加 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount` 与 `ACCOUNT_GRPC_ADDR=account:50050`（同日追加：`message` 作为客户端调 account 的 gRPC，客户端 token 与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键）。
 
 镜像同时更新（ECR `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`）：
 
@@ -33,7 +34,7 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 
 ## 仍未解决的应用侧必填变量
 
-`GRPC_AUTH_TOKEN` 与 `account` 的 `CODE_HASH_KEY` 都已补齐；`APP_ENV=production` 下现在仍缺的是：`message` 的 `GRPC_CLIENT_TOKEN` 与 `WEBSITE_URL`，以及 `account` 的 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误，不是缺变量，是应用侧没有实现）。这些既没有对应的 Secret 键，也不在用户给的清单里，本变更不处理。
+`GRPC_AUTH_TOKEN` 与 `account` 的 `CODE_HASH_KEY` 都已补齐；`APP_ENV=production` 下现在仍缺的是：`message` 的 `WEBSITE_URL`，以及 `account` 的 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误，不是缺变量，是应用侧没有实现）。`WEBSITE_URL` 没有对应的 Secret 键，也不在用户给的清单里；SMS adapter 是应用侧实现，本变更都不处理。
 
 ## Alternatives considered
 
@@ -58,7 +59,7 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 - 环境变量不热更新：改 Secret 后必须重启上述工作负载，否则旧 Pod 继续用旧 token（轮换期间会有一段时间校验失败）。
 - `account:0.0.2` / `agent-worker:0.0.2` 仍是可变 tag：重新 push 同名 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或改 tag。
 - 本仓库无法确认 0.0.2 镜像里是否真的按这些变量名读取 token（也确认不了是否已 push 到 ECR）；首次应用后要看主容器日志与 worker 到 `message:50050` 的调用结果。
-- `account` 的 production 必填变量已补齐（`GRPC_AUTH_TOKEN` 与 `CODE_HASH_KEY`），但它还没有 production SMS adapter，预计仍起不来；`message` 还缺 `GRPC_CLIENT_TOKEN` / `WEBSITE_URL`。
+- `account` 的 production 必填变量已补齐（`GRPC_AUTH_TOKEN` 与 `CODE_HASH_KEY`），但它还没有 production SMS adapter，预计仍起不来；`message` 还缺 `WEBSITE_URL`。`message` 到 `account` 的调用现在两端 token 同一个键，轮换只改一处。
 - 仍未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只由人执行 `./namespaces/faary/apply.sh`。
 
 ## Verification
@@ -68,4 +69,5 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 - `kubectl kustomize namespaces/faary` 渲染通过：三处 `GRPC_AUTH_TOKEN` 分别指向 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`，`agent-worker-activities` 与 `agent-bridge` 各有一处 `MESSAGE_SERVICE_TOKEN` → `grpcTokenFaaryMessage`，`account` 的两处镜像为 `account:0.0.2`，四个 Deployment 的镜像为 `agent-worker:0.0.2`，`message` / `tools` / `agent-worker-migration` 仍为 `0.0.1`；
 - `kubectl create --dry-run=client` 与 `kubectl apply --dry-run=server` 对渲染结果通过（只校验 schema，未创建对象）；
 - 给 `account` 主容器加 `CODE_HASH_KEY`（`secretKeyRef secrets/faaryAccountCodeHashKey`）后重新渲染，client 与 server dry-run 通过（2026-11-30）；
+- 给 `message` 主容器加 `GRPC_CLIENT_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryAccount`）与 `ACCOUNT_GRPC_ADDR=account:50050` 后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - **未在线上 apply，也未拉取 0.0.2 镜像**：token 校验的实际行为、镜像是否包含对应改动，都要在人工应用后验证。
