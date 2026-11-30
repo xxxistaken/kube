@@ -6,7 +6,8 @@
 #
 # 主容器的 GRPC_AUTH_TOKEN 取自 `secrets/grpcTokenFaaryMessage`，调用方（agent-bridge /
 # agent-worker-activities）用同一个键注入 MESSAGE_SERVICE_TOKEN；它自己调 account 时用
-# GRPC_CLIENT_TOKEN（`secrets/grpcTokenFaaryAccount`）与 ACCOUNT_GRPC_ADDR=account:50050。
+# GRPC_CLIENT_TOKEN（`secrets/grpcTokenFaaryAccount`）与 ACCOUNT_GRPC_ADDR=account:50050；
+# WEBSITE_URL 目前是占位域名 https://example.com。
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
@@ -98,6 +99,9 @@ spec:
             # account 的 Service 名 + 显式端口，只在 faary 命名空间内解析。
             - name: ACCOUNT_GRPC_ADDR
               value: account:50050
+            # 网站对外地址（production 必填）。当前是占位域名，正式域名确定后替换。
+            - name: WEBSITE_URL
+              value: https://example.com
             - name: SENDBLUE_API_KEY_ID
               valueFrom:
                 secretKeyRef:
