@@ -41,7 +41,7 @@ Status: implemented
           key: aiModel
   ```
 
-  worker 目前还没有在 `faary` 里创建 Deployment（只准备了 ServiceAccount `agent-worker`），键先就位，部署时按上表映射。
+  `faary` 的 `agent-worker-dispatcher` Deployment 已按上表注入这三个键，见 [agent-worker Deployments note](2026-11-30-add-faary-agent-worker-deployments.md)。
 
 - **`aiBase` 是完整的 base**：worker 原样传给 `AsyncOpenAI(base_url=…)`，客户端不会补版本段；按 provider 文档写全（通常以 `/v1` 结尾）。
 - **轮换**：改 Secret 后要重启/滚动更新 worker 才生效（环境变量不热更新）；换模型只改 `aiModel`，换 provider 则 `aiBase` / `aiKey` / `aiModel` 一起改。

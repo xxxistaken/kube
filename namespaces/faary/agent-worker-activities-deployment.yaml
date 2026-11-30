@@ -1,0 +1,107 @@
+# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask 五组 activity。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的四个业务进程共用，各自 command 不同。
+#
+# 启动前由 init 容器跑一次数据库迁移：agent-worker-migration 是 golang-migrate
+# v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），这里补 `-database <uri>`
+# 与子命令 `up`。只有本进程直接访问数据库，因此迁移 init 只挂在这里；扩到多副本
+# 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
+#
+# 前提：同命名空间存在 Secret `secrets`（键 rdsFaaryUri / rdsHost / rdsFaaryPassword），
+# 由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount `agent-worker` 的
+# EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker-activities
+  labels:
+    app.kubernetes.io/name: agent-worker-activities
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: activities
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-worker-activities
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-worker-activities
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: activities
+    spec:
+      serviceAccountName: agent-worker
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
+        - name: migrate
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - -database
+            - "$(RDS_FAARY_URI)"
+            - up
+          env:
+            - name: RDS_FAARY_URI
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryUri
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      containers:
+        - name: activities
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - activities
+          env:
+            # 所有 agent-worker 共用的两项。
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            - name: S3_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+            # activities 负责 database activities，因此需要应用库连接参数。
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsHost
+            - name: DB_USER
+              value: faary
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryPassword
+            - name: DB_NAME
+              value: faary
+            - name: DB_SSL_MODE
+              value: disable
+            - name: MESSAGE_SERVICE
+              value: message
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

@@ -1,0 +1,60 @@
+# agent-worker 的 sub-task-demo worker：轮询 Temporal 的 `sub_task_demo` 任务队列，跑 `SubTaskDemo` 演示 workflow。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的四个业务进程共用，各自 command 不同。
+#
+# 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
+# init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
+#
+# 前提：S3 走 ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 与 IAM 关联由
+# 人在集群侧维护、不在清单里；本清单不直接引用 Secret。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker-sub-task-demo
+  labels:
+    app.kubernetes.io/name: agent-worker-sub-task-demo
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: sub-task-demo
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-worker-sub-task-demo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-worker-sub-task-demo
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: sub-task-demo
+    spec:
+      serviceAccountName: agent-worker
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sub-task-demo
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - sub-task-demo
+          env:
+            # 所有 agent-worker 共用的两项。
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            - name: S3_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

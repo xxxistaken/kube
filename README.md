@@ -88,7 +88,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键），以及业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。应用侧的 Deployment 在各自的仓库里按本节约定引用这些键；本仓库不保存应用清单，也不保存任何键的值。目前已知的键有七个：
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键），以及业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键有七个：
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
@@ -146,6 +146,37 @@ env:
 - 三个键都通过环境变量注入，改 Secret 后要重启（或滚动更新）worker 才生效；换模型只改 `aiModel`。
 - 细节与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-ai-credentials.md)。
 
+### `faary` 的业务 worker（agent-worker 四件套）
+
+业务负载是 `xxxistaken-agent`（AI agent 运行时）的四个进程：同一镜像、不同入口的 Temporal worker 与消息接入。清单都在本目录，统一用 ServiceAccount `agent-worker`（集群侧维护，不在清单里）：
+
+| Deployment | `command` | 作用 | 专属环境变量 |
+| --- | --- | --- | --- |
+| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_SSL_MODE`、`MESSAGE_SERVICE` |
+| `agent-worker-dispatcher` | `dispatcher` | `dispatcher` 任务队列（`DispatcherWorkflow` + 模型调用） | `AI_BASE` / `AI_KEY` / `AI_MODEL` |
+| `agent-worker-sub-task-demo` | `sub-task-demo` | `sub_task_demo` 任务队列（`SubTaskDemo`） | 无 |
+| `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` |
+
+- **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1`，由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
+- **副本**：全部 `replicas: 1`（内部测试阶段），扩容只改这一行。
+- **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。
+- **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连应用库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_FAARY_URI) up`，URI 取自 `secrets/rdsFaaryUri`。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
+- **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
+- **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
+- **`MESSAGE_SERVICE=message`** 是裸服务名，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN。
+
+应用与排障（**线上单元，只由人确认后执行**）：
+
+```bash
+kubectl diff -k namespaces/faary -n faary                          # 只读
+./namespaces/faary/apply.sh                                        # 预演 → 确认 → apply
+kubectl -n faary get pods -l app.kubernetes.io/part-of=agent-worker
+kubectl -n faary logs deploy/agent-worker-activities -c migrate    # 迁移日志
+kubectl -n faary logs deploy/agent-worker-activities -c activities
+```
+
+细节、把迁移只挂在 activities 的 init 容器上的理由与备选方案见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md)。
+
 ### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
 
 `namespaces/cloudflare/` 是独立单元（`managed-by: cloudflare`、独立 `apply.sh`），只放 Cloudflare Tunnel 的 connector：`cloudflared` Deployment 2 副本（ServiceAccount 不挂 token、PDB `minAvailable: 1`、尽量跨 AZ），出站连到 Cloudflare 边缘，把 `https://temporal.faary.ai` 转发到 `temporal-web.faary.svc.cluster.local:8080`。集群侧不需要 Ingress Controller、不需要公网 IP、不开入站安全组；TLS 与登录（Cloudflare Access）都在 Cloudflare。2026-11-30 已部署并验证：2 个 connector Running、tunnel 注册 4 条 QUIC 连接，`temporal.faary.ai` 经 Access 一次性验证码登录后能正常打开 UI。
@@ -178,7 +209,7 @@ env:
 
 `--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
 
-`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`）。漏列只会少报候选；新增资源类型时记得补一行。
+`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`）。漏列只会少报候选；新增资源类型时记得补一行。
 
 ## 应用边界（非 `development` 不自动 apply）
 

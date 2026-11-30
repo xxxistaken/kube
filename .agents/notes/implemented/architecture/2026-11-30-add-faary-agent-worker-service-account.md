@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-后续要部署 agent-worker 的若干个 Temporal worker：同一个镜像、不同 command（不同 task queue）。它们需要访问 S3 桶 `agent-backup-783037964060-us-east-1-an` 做备份读写，即 `s3:ListBucket` + 对象前缀下的 `s3:GetObject` / `s3:PutObject`。
+要部署 agent-worker 的若干 Temporal worker（当前是 [四个 Deployment](../feature/2026-11-30-add-faary-agent-worker-deployments.md)）：同一个镜像、不同 command（不同 task queue）。它们需要访问 S3 桶 `agent-backup-783037964060-us-east-1-an` 做备份读写，即 `s3:ListBucket` + 对象前缀下的 `s3:GetObject` / `s3:PutObject`。
 
 仓库此前没有 ServiceAccount 清单，也没有 IAM 相关配置；线上集群 `production`（`us-east-1`，账号 `783037964060`，EKS Auto Mode）需要一条可复用、不与具体 Deployment 绑死的身份，避免每个 worker 各自手建 SA、或在 Pod 里塞长期 AK。
 
@@ -59,5 +59,5 @@ Status: implemented
 - 所有引用 `agent-worker` 的 Pod 共享同一组 S3 权限；要区分读/写或不同前缀，得拆 SA 或改用 ABAC（Pod Identity 会把 `kubernetes-service-account` 等会话标签带进角色会话）。
 - 角色的信任策略目前没有 `aws:SourceAccount` / `aws:SourceArn` 条件，未收窄到本账号/本集群；补上不影响运行，属于待加固项。
 - 关联对 `namespace`/`serviceAccount` 不可原地修改，改 SA 名或换命名空间必须删掉重建关联；`role-arn` 可以 update。
-- SA 不在任何清单里：误删后新 Pod 会因找不到 SA 无法创建，需要人工重建同名 SA（关联仍在，重建即恢复）；`apply.sh --list-prune` 也不会报告它。
+- SA 不在任何清单里：误删后四个 worker 的新 Pod 都会因找不到 SA 无法创建，需要人工重建同名 SA（关联仍在，重建即恢复）；`apply.sh --list-prune` 也不会报告它。
 - 应用侧不能残留 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`，否则会覆盖 Pod Identity 注入的凭据。

@@ -12,3 +12,9 @@ labels:
 resources:
   - namespace.yaml
   - temporal-web-networkpolicy.yaml
+  # agent-worker 的四个业务 worker：同一镜像、不同 command，共用 ServiceAccount
+  # agent-worker，各 1 副本；只有 activities 带 init 容器跑数据库迁移。
+  - agent-worker-activities-deployment.yaml
+  - agent-worker-dispatcher-deployment.yaml
+  - agent-worker-sub-task-demo-deployment.yaml
+  - agent-bridge-deployment.yaml

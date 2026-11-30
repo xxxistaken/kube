@@ -1,0 +1,76 @@
+# agent-worker 的 dispatcher worker：轮询 Temporal 的 `dispatcher` 任务队列，跑 `DispatcherWorkflow`、调用模型并发送回复。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的四个业务进程共用，各自 command 不同。
+#
+# 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
+# init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
+#
+# 前提：同命名空间存在 Secret `secrets`（本进程用键 aiBase / aiKey / aiModel），
+# 由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount `agent-worker`
+# 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker-dispatcher
+  labels:
+    app.kubernetes.io/name: agent-worker-dispatcher
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: dispatcher
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-worker-dispatcher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-worker-dispatcher
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: dispatcher
+    spec:
+      serviceAccountName: agent-worker
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dispatcher
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - dispatcher
+          env:
+            # 所有 agent-worker 共用的两项。
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            - name: S3_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+            # 模型接入信息，来自 Secret 的 aiBase / aiKey / aiModel 三个键。
+            - name: AI_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiBase
+            - name: AI_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiKey
+            - name: AI_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiModel
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

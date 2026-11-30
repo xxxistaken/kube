@@ -1,0 +1,61 @@
+# agent-bridge：从消息服务领取用户消息，调用 activities 的 dispatch history activity，并用 signal-with-start 把消息投递给 Temporal 的 `DispatcherWorkflow`。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的四个业务进程共用，各自 command 不同。
+#
+# 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
+# init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
+#
+# 前提：ServiceAccount `agent-worker` 与它背后的 EKS Pod Identity 由人在集群侧
+# 维护、不在清单里；本清单不直接引用 Secret。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-bridge
+  labels:
+    app.kubernetes.io/name: agent-bridge
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: bridge
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-bridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-bridge
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: bridge
+    spec:
+      serviceAccountName: agent-worker
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - bridge
+          env:
+            # 所有 agent-worker 共用的两项。
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            - name: S3_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+            - name: MESSAGE_SERVICE
+              value: message
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
