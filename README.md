@@ -88,7 +88,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的数据库凭据（应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`）都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里）。应用侧的 Deployment 在各自的仓库里按本节约定引用这些键；本仓库不保存应用清单，也不保存 URI 的值。目前已知的键有四个：
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键），以及业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。应用侧的 Deployment 在各自的仓库里按本节约定引用这些键；本仓库不保存应用清单，也不保存任何键的值。目前已知的键有七个：
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
@@ -96,6 +96,9 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 | `rdsTemporalPassword` | PostgreSQL 用户 `temporal` 的密码（对 `temporal` / `temporal_visibility` 两库有全部权限） | Temporal server |
 | `rdsFaaryPassword` | 应用库 `faary` 的密码 | 需要自行拼连接串的应用 |
 | `rdsFaaryUri` | 完整连接串 `postgres://<user>:<password>@<writer-endpoint>:5432/faary`（含账号密码，可能带 `sslmode` 等查询参数） | 业务容器，直接注入 |
+| `aiBase` | OpenAI 兼容 API 的 base URL（原样传给 OpenAI SDK 的 `base_url`，按 provider 文档写全，通常含 `/v1` 版本段） | 业务 worker `dispatcher` |
+| `aiKey` | 上述 API 的密钥 | 业务 worker `dispatcher` |
+| `aiModel` | 要使用的模型名 | 业务 worker `dispatcher` |
 
 业务容器连应用库时**直接用 `rdsFaaryUri`**，不用再拿 `rdsHost` + `rdsFaaryPassword` 拼：
 
@@ -116,6 +119,32 @@ env:
 - Secret 的值不能带结尾换行（`echo | base64` 会带上），用 `printf` / `--from-literal` 写入。
 - 环境变量不会热更新：改 Secret 之后要重启（或滚动更新）使用它的工作负载。
 - 该 URI 含明文凭据，**不要**复制进仓库、文档、日志或 Issue；本仓库只记录键名与形状。
+
+业务 worker 的模型接入走同一 Secret 的三个 `ai*` 键，注入 worker 读取的 `AI_BASE` / `AI_KEY` / `AI_MODEL`：
+
+```yaml
+env:
+  - name: AI_BASE
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: aiBase
+  - name: AI_KEY
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: aiKey
+  - name: AI_MODEL
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: aiModel
+```
+
+- `aiBase` 原样传给 OpenAI SDK 的 `base_url`（`AsyncOpenAI(base_url=…)`）：按 provider 文档写完整的 base（通常以 `/v1` 结尾），客户端不会自动补版本段。
+- `aiKey` 是明文密钥，保护级别与数据库密码相同：**不要**复制进仓库、文档、日志或 Issue。
+- 三个键都通过环境变量注入，改 Secret 后要重启（或滚动更新）worker 才生效；换模型只改 `aiModel`。
+- 细节与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-ai-credentials.md)。
 
 ### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
 
