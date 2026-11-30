@@ -88,7 +88,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 14 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 21 个，先列数据库与模型接入，第三方集成见本节后半。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库的应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`（`rds*` 键）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 15 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 22 个，先列数据库与模型接入，第三方集成见本节后半。
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ env:
 
 #### 第三方集成凭据（SendBlue / WhatsApp / TikTok / Instagram）
 
-2026-11-30 由人在集群侧加入 Secret，共 14 个键。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准：
+2026-11-30 由人在集群侧加入 Secret，共 15 个键（TikTok 的 `tiktokRedirectUri` 是首批 14 个之后同日补充的）。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准：
 
 | 键 | 内容 | 是否凭据 |
 | --- | --- | --- |
@@ -163,13 +163,14 @@ env:
 | `tiktokClientKey` | TikTok 开放平台的 client key | 否（标识） |
 | `tiktokClientSecret` | TikTok 开放平台的 client secret | 是 |
 | `tiktokCredentialEncryptionKey` | 加密存储 TikTok 用户凭据（refresh token 等）用的密钥 | 是 |
+| `tiktokRedirectUri` | TikTok OAuth 回调地址，必须与开发者后台登记的完全一致 | 否 |
 | `instagramAppSecret` | Meta/Instagram App Secret，校验 webhook 签名 | 是 |
 | `instagramConfigId` | Instagram 登录/嵌入的配置 ID（OAuth `config_id`） | 否 |
 | `instagramRedirectUri` | OAuth 回调地址，必须与平台后台登记的完全一致 | 否 |
 
 - **键名是 `instagram*`**：线上最初录入时少打了一个 `a`（`instgram*`），2026-11-30 已在 Secret 里修正。代码与清单按 `instagram*` 读取；旧文档或旧日志里的 `instgram*` 只是历史残留，不要照抄。
-- 同一平台的键一起轮换、一起核对。`whatsAppToken`、`whatsAppAppSecret`、`whatsAppVerifyToken`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId` / `instagramConfigId` / `instagramRedirectUri` 都必须与平台后台登记的完全一致（回调地址差一个斜杠也会被拒），否则回调验证或签名校验失败、消息进不来。
-- 本仓库清单目前不引用这 14 个键（消费方在应用侧）；新增工作负载要用时同样只写 `secretKeyRef`，不要把值复制进清单。
+- 同一平台的键一起轮换、一起核对。`whatsAppToken`、`whatsAppAppSecret`、`whatsAppVerifyToken`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId` / `instagramConfigId` / `instagramRedirectUri` / `tiktokRedirectUri` 都必须与平台后台登记的完全一致（两个回调地址差一个斜杠或大小写也会被拒），否则回调验证或签名校验失败、消息进不来。
+- 本仓库清单目前不引用这 15 个键（消费方在应用侧）；新增工作负载要用时同样只写 `secretKeyRef`，不要把值复制进清单。
 - 这些值同样只在 Secret 里：能读 Secret、或能 `kubectl exec` 进挂了它的 Pod 的人就能拿到；仓库、文档、日志、Issue 都不得出现值。
 - 未做校验，拼错号码、token 过期、密钥不一致只在运行时暴露（401/403、签名失败）；排查先核对 Secret 与平台后台，不要打印值。改 Secret 后要重启消费它的工作负载才生效（环境变量不热更新）。
 - 完整键表、键名变化与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-third-party-integration-credentials.md)。
