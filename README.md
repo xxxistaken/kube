@@ -192,7 +192,7 @@ env:
 - **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连应用库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_FAARY_URI) up`，URI 取自 `secrets/rdsFaaryUri`。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
 - **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
-- **`MESSAGE_SERVICE=message`** 是裸服务名，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN。
+- **`MESSAGE_SERVICE=message:50050`** 是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口。
 
 应用与排障（**线上单元，只由人确认后执行**）：
 

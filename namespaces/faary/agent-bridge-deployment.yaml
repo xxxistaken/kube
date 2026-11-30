@@ -47,7 +47,7 @@ spec:
             - name: S3_BUCKET
               value: agent-backup-783037964060-us-east-1-an
             - name: MESSAGE_SERVICE
-              value: message
+              value: message:50050
           resources:
             requests:
               cpu: 200m
