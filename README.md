@@ -88,7 +88,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库凭据（Temporal 的 `rdsTemporalPassword`，以及按服务拆开的 `rdsAgentWorker*` 与 `rdsFaary*Uri` 五个键，见下表）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 25 个，先列数据库与模型接入，第三方集成见本节后半。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`：数据库凭据（Temporal 的 `rdsTemporalPassword`，以及按服务拆开的 `rdsAgentWorker*` 与 `rdsFaary*Uri` 五个键，见下表）、业务 worker 调模型用的 OpenAI 兼容 API（`ai*` 键）、三个 gRPC 认证 token（`grpcTokenFaary*`），以及第三方集成渠道的 16 个键（`sendBlue*` / `whatsApp*` / `tiktok*` / `instagram*`）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里。业务 worker 的 Deployment 就在本目录（见下一节「`faary` 的业务 worker」），按本节约定用 `secretKeyRef` 引用这些键；本仓库不保存任何键的值。目前已知的键共 28 个，先列数据库、模型接入与 gRPC token，第三方集成见本节后半。
 
 | 键 | 内容 | 使用方 |
 | --- | --- | --- |
@@ -101,6 +101,9 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 | `aiBase` | OpenAI 兼容 API 的 base URL（原样传给 OpenAI SDK 的 `base_url`，按 provider 文档写全，通常含 `/v1` 版本段） | 业务 worker `dispatcher` |
 | `aiKey` | 上述 API 的密钥 | 业务 worker `dispatcher` |
 | `aiModel` | 要使用的模型名 | 业务 worker `dispatcher` |
+| `grpcTokenFaaryAccount` | `account` 服务端校验入站 gRPC 的 token | `account` 的 `GRPC_AUTH_TOKEN` |
+| `grpcTokenFaaryMessage` | `message` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `message` 的 `GRPC_AUTH_TOKEN`、`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE_TOKEN` |
+| `grpcTokenFaaryTools` | `tools` 服务端校验入站 gRPC 的 token | `tools` 的 `GRPC_AUTH_TOKEN` |
 
 每个服务连自己的库时**直接用对应服务的 URI 键**，不用再拿 host + 密码拼（以 `account` 为例）：
 
@@ -151,6 +154,30 @@ env:
 - 三个键都通过环境变量注入，改 Secret 后要重启（或滚动更新）worker 才生效；换模型只改 `aiModel`。
 - 细节与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-ai-credentials.md)。
 
+#### gRPC 认证 token（`GRPC_AUTH_TOKEN` / `MESSAGE_SERVICE_TOKEN`）
+
+业务服务与 worker 之间的 gRPC 认证用同一 Secret 的 3 个 `grpcTokenFaary*` 键，**按被调服务各一份**：
+
+```yaml
+env:
+  - name: GRPC_AUTH_TOKEN          # message 里此变量的值即 grpcTokenFaaryMessage
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: grpcTokenFaaryAccount
+  - name: MESSAGE_SERVICE_TOKEN    # agent-worker-activities / agent-bridge 调 message 时用
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: grpcTokenFaaryMessage
+```
+
+- `account` / `message` / `tools` 的主容器各注入自己的 `GRPC_AUTH_TOKEN`；`migrate` init 容器不注入（只连数据库）。
+- 调用 `message:50050` 的两个 worker 进程额外注入 `MESSAGE_SERVICE_TOKEN`，与 message 服务端 `GRPC_AUTH_TOKEN` 引用**同一个键** `grpcTokenFaaryMessage`，轮换时两端不会错位。
+- 三个 token 各管一个服务：轮换 `grpcTokenFaaryMessage` 会同时影响 message 与其两个调用方，需一起重启三个 Deployment。
+- token 是凭据：**不要**复制进清单、文档、日志或 Issue；本仓库只记录键名与形状。改 Secret 后要重启相关工作负载才生效。
+- 细节与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
+
 #### 第三方集成凭据（SendBlue / WhatsApp / TikTok / Instagram）
 
 2026-11-30 登记 Secret 中第三方集成相关的 16 个键（`tiktokRedirectUri` 是首批 14 个之后同日补充的；`instagramAppId` 线上早已存在，同日补登）。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准：
@@ -187,7 +214,7 @@ env:
 
 | 服务 | 镜像 | Service 端口 |
 | --- | --- | --- |
-| `account` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/account:0.0.1` | `http` `8000`、`grpc` `50050` |
+| `account` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/account:0.0.2` | `http` `8000`、`grpc` `50050` |
 | `message` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.1` | 同上 |
 | `tools` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.1` | 同上 |
 
@@ -195,9 +222,10 @@ env:
 - **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（各自服务的 URI 键：`rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）。
 - **公共环境变量**（三个服务都注入）：`DATABASE_URL`（分别 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
+- **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`，分别引用 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（init 迁移容器不注入）；调用 message 的 `agent-worker-activities` / `agent-bridge` 用 `MESSAGE_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryMessage` 键。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
-- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 还缺应用必填的 `GRPC_AUTH_TOKEN` 等变量（`account` 甚至没有 production SMS adapter），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
+- **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`GRPC_AUTH_TOKEN` 已按服务注入（2026-11-30），但 `APP_ENV=production` 仍缺应用必填的 `account` 的 `CODE_HASH_KEY`、`message` 的 `GRPC_CLIENT_TOKEN` / `WEBSITE_URL`（`account` 还没有 production SMS adapter），会在主容器启动时暴露，需要先确认或补齐。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
 
@@ -205,19 +233,19 @@ env:
 
 | Deployment | `command` | 作用 | 专属环境变量 |
 | --- | --- | --- | --- |
-| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_SSL_MODE`、`MESSAGE_SERVICE` |
+| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_SSL_MODE`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
 | `agent-worker-dispatcher` | `dispatcher` | `dispatcher` 任务队列（`DispatcherWorkflow` + 模型调用） | `AI_BASE` / `AI_KEY` / `AI_MODEL` |
 | `agent-worker-sub-task-demo` | `sub-task-demo` | `sub_task_demo` 任务队列（`SubTaskDemo`） | 无 |
-| `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` |
+| `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
 
-- **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1`，由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
+- **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.2`（2026-11-30 由 0.0.1 升上来），由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
 - **副本**：全部 `replicas: 1`（内部测试阶段），扩容只改这一行。
 - **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。
 - **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连数据库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_WORKER_URI) up`，URI 取自 `secrets/rdsAgentWorkerUri`（用户与库都是 `agent_worker`）。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
 - **数据库参数（仅 activities）**：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 取自 `secrets/rdsAgentWorkerPassword`、`DB_SSL_MODE=disable`；`DB_HOST` 直接用明文 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`（Secret 已没有单独的 host 键）。init 迁移用的 URI 是 `rdsAgentWorkerUri`。
 - **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
-- **`MESSAGE_SERVICE=message:50050`** 是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口。
+- **`MESSAGE_SERVICE=message:50050`** 是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（`secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。
 
 应用与排障（**线上单元，只由人确认后执行**）：
 

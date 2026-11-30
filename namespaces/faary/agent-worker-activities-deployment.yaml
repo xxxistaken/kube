@@ -9,7 +9,8 @@
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
-# 用户与库都是 agent_worker），由人在集群侧维护，不由本单元创建或回收。S3 走
+# 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage 用作调 message 的
+# MESSAGE_SERVICE_TOKEN），由人在集群侧维护，不由本单元创建或回收。S3 走
 # ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 apiVersion: apps/v1
 kind: Deployment
@@ -64,7 +65,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.1
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.2
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -94,6 +95,13 @@ spec:
               value: disable
             - name: MESSAGE_SERVICE
               value: message:50050
+            # 调 message 的 gRPC 时带上 message 服务端校验的 token（同一个 Secret 键，
+            # 对应 message 的 GRPC_AUTH_TOKEN）。
+            - name: MESSAGE_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryMessage
           resources:
             requests:
               cpu: 200m

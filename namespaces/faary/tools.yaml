@@ -4,6 +4,7 @@
 # 启动前用同一镜像里的 /usr/local/bin/migrate 跑一次数据库迁移：init 容器用
 # command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryToolsUri）。
 #
+# 主容器的 GRPC_AUTH_TOKEN 取自 `secrets/grpcTokenFaaryTools`，用于校验入站 gRPC。
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
@@ -79,6 +80,12 @@ spec:
               value: ":50050"
             - name: APP_ENV
               value: "production"
+            # 服务端校验入站 gRPC 用的 token。
+            - name: GRPC_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryTools
             - name: SENDBLUE_API_KEY_ID
               valueFrom:
                 secretKeyRef:
