@@ -70,7 +70,7 @@ helm upgrade --install temporal temporal \
 
 - **集群**：AWS EKS，region `us-east-1`（口述常写作 `us-east1`，不是合法的 AWS region 名）。
 - **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。`faary` 是应用库，Temporal 不碰它。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
-- **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 里仍有 `rdsHost`（应为同一个集群 writer endpoint，供应用读取）、`rdsTemporalPassword`（用户 `temporal`，对前两个库有全部权限）、`rdsFaaryPassword`（应用库）。
+- **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 的键（`rdsHost`、`rdsTemporalPassword`、`rdsFaaryPassword`，以及业务容器直接使用的完整连接串 `rdsFaaryUri`）见下文「`faary` 的 Secret `secrets` 与业务容器」一节。
 - **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
 - **Secret 注意**：`secrets` 里的值不能带结尾换行（`echo ... | base64` 会带上），否则 Temporal 会报 `password authentication failed`；用 `printf` / `kubectl create secret --from-literal` 写入。
 - **网络**：节点在 `eks-private-*` 私有子网（1b/1c/1d/1f），**没有公网 IP**，出网经单个 NAT Gateway（AZ 1b）；Aurora 安全组放行节点 SG 与 `172.31.100.0/22` 到 5432。以后面向公众的服务走 Auto Mode 的 ALB（public 子网已打 `role/elb` 标签），节点不接收公网入站。详见 [生产网络 note](.agents/notes/implemented/architecture/2026-11-30-production-network-private-nodes.md)。
@@ -85,6 +85,37 @@ helm upgrade --install temporal temporal \
 ```
 
 chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Job `Completed` 后 server Pod 才会就绪。卸载用 `helm uninstall temporal -n faary`：这些对象不带 `managed-by` 标签，`apply.sh` 既不管理也不删除它们。
+
+### `faary` 的 Secret `secrets` 与业务容器
+
+`faary` 命名空间的数据库凭据（应用库 `faary` 与 Temporal 的 `temporal` / `temporal_visibility`）都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里）。应用侧的 Deployment 在各自的仓库里按本节约定引用这些键；本仓库不保存应用清单，也不保存 URI 的值。目前已知的键有四个：
+
+| 键 | 内容 | 使用方 |
+| --- | --- | --- |
+| `rdsHost` | Aurora 集群 writer endpoint，不含端口 | 需要自行拼连接串的应用 |
+| `rdsTemporalPassword` | PostgreSQL 用户 `temporal` 的密码（对 `temporal` / `temporal_visibility` 两库有全部权限） | Temporal server |
+| `rdsFaaryPassword` | 应用库 `faary` 的密码 | 需要自行拼连接串的应用 |
+| `rdsFaaryUri` | 完整连接串 `postgres://<user>:<password>@<writer-endpoint>:5432/faary`（含账号密码，可能带 `sslmode` 等查询参数） | 业务容器，直接注入 |
+
+业务容器连应用库时**直接用 `rdsFaaryUri`**，不用再拿 `rdsHost` + `rdsFaaryPassword` 拼：
+
+```yaml
+env:
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: rdsFaaryUri
+```
+
+环境变量名由应用决定（示例为 `DATABASE_URL`），这里只约定键名。注意：
+
+- **必须是集群 writer endpoint**（`prod-1.cluster-…`），不是实例 endpoint `prod-1-instance-1.…`：故障切换后实例 endpoint 会变成 reader，写入失败。与 Temporal 的两个 `connectAddr` 同一规则。
+- 密码含 `@` / `:` / `/` / `#` / `?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
+- `rdsFaaryUri` 与 `rdsFaaryPassword` 是同一密码的两种表示，轮换时必须一起更新。
+- Secret 的值不能带结尾换行（`echo | base64` 会带上），用 `printf` / `--from-literal` 写入。
+- 环境变量不会热更新：改 Secret 之后要重启（或滚动更新）使用它的工作负载。
+- 该 URI 含明文凭据，**不要**复制进仓库、文档、日志或 Issue；本仓库只记录键名与形状。
 
 ### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
 

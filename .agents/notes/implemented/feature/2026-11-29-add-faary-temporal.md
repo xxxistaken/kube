@@ -48,7 +48,7 @@ helm upgrade --install temporal temporal \
 | 集群 | AWS EKS；region `us-east-1`（用户口述写作 `us-east1`，不是合法 region 名） |
 | 数据库 | Aurora Serverless v2 PostgreSQL，端口 5432，**不**挂 RDS Proxy |
 | 库 | `temporal`（default store）、`temporal_visibility`（visibility store）、`faary`（应用库，Temporal 不用）；三库都已存在 |
-| Secret | 命名空间 `faary` 的 Secret `secrets`，键 `rdsHost`（集群 writer endpoint，不含端口）、`rdsTemporalPassword`（用户 `temporal`，对前两库有全部权限）、`rdsFaaryPassword`（应用库 `faary`） |
+| Secret | 命名空间 `faary` 的 Secret `secrets`，键 `rdsHost`（集群 writer endpoint，不含端口）、`rdsTemporalPassword`（用户 `temporal`，对前两库有全部权限）、`rdsFaaryPassword`（应用库 `faary`）、`rdsFaaryUri`（完整应用库连接串，供业务容器直接注入，见 [faary `rdsFaaryUri` note](2026-11-30-add-faary-rds-faary-uri.md)） |
 | 负载 | workflow id `dispatch-{uid}`，**一批消息一个 run、处理完就 close**；每条消息约 12~16 个 action、约 40 个 history event；每轮 1~2 次模型调用（activity `start_to_close` 5min、`heartbeat_timeout` 10s），每轮把整段会话作为 activity 结果写进 history |
 | T1 量级 | 50 并发用户 × 1 条/分（峰值 50 条/分 ≈ 0.83 条/秒）× 单轮 20s；调研折算 **约 0.6 round/s**、4 WFT/s、约 10 actions/s、history 约 3 GB/天（原始）、并发模型调用约 13 |
 | 数据库容量 | 用户当前 min/max ACU = 1/8；建议 **min 2 / max 8**（1 ACU = 2 GiB，min 1 在连接多、scanner 跑起来时内存很紧），预估约 $140~190/月 |
