@@ -23,7 +23,7 @@ Status: implemented
 
 清单侧的映射：
 
-- `agent-worker-activities` 的 init 容器用 `-database $(RDS_AGENT_WORKER_URI) up`，`RDS_AGENT_WORKER_URI` 来自 `rdsAgentWorkerUri`；主容器的 `DB_*` 保持应用原有的变量名：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 来自 `rdsAgentWorkerPassword`、`DB_SSL_MODE=disable`。
+- `agent-worker-activities` 的 init 容器用 `-database $(RDS_AGENT_WORKER_URI) up`，`RDS_AGENT_WORKER_URI` 来自 `rdsAgentWorkerUri`；主容器的 `DB_*` 保持应用原有的变量名：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 来自 `rdsAgentWorkerPassword`（`DB_SSL_MODE` 已于 2026-12-01 从主容器移除，不再显式指定）。
 - **`DB_HOST` 用明文 writer endpoint**：新 Secret 没有单独的 host 键，而 `xxxistaken-agent` 的 DB 配置仍读 `DB_HOST` / `DB_*`，所以把与 Temporal values 相同的集群 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com` 写进清单（endpoint 早已按用户要求明文入库，见 [faary Temporal note](2026-11-29-add-faary-temporal.md)）。
 - `account` / `message` / `tools` 的 init 容器与主容器都只注入 `DATABASE_URL`，分别引用 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`；变量名由应用决定，这里只约定键名与来源。
 - Temporal 继续用 `rdsTemporalPassword`，values 不变。
@@ -42,7 +42,7 @@ Status: implemented
 
 - **保留单一 `rdsFaaryUri` 与共享 `faary` 库**——键最少，但三个服务的迁移共用 `schema_migrations`、权限无法按服务收口；用户已按服务拆库拆用户，保留旧键会与集群里的 Secret 不一致。落选。
 - **保留 `rdsHost` 供 `DB_HOST` 使用**——`agent-worker-activities` 就不必在清单里写 host，但用户重做后的 Secret 已没有这个键；为一个变量再加一个键，不如把 endpoint 明文写进清单（与 Temporal values 同一做法）。落选。
-- **把 `agent-worker-activities` 也改成只读一条 URI**——能直接复用 `rdsAgentWorkerUri`，但应用侧读的是 `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_SSL_MODE`，改变量名属于应用配置变更，不在本仓库范围。落选。
+- **把 `agent-worker-activities` 也改成只读一条 URI**——能直接复用 `rdsAgentWorkerUri`，但应用侧读的是 `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`，改变量名属于应用配置变更，不在本仓库范围。落选。
 - **继续让每个容器用拆开的 host / 密码拼串**——拼装逻辑散布在多个 Deployment 与语言里，编码、端口、库名全靠人记；换 endpoint 或轮换密码要改多处。落选（这也是原先引入 URI 键的理由）。
 - **把 URI 拆成 `rdsUser` / `rdsPort` / `rdsDatabase` 等更多键，由容器组合**——键更多、仍然要拼，正是要消除的重复。落选。
 - **把 URI 写进仓库管理的 Secret 清单或 ConfigMap**——凭据进入 git 历史，且与本仓库“`secrets` 由集群侧维护”的边界冲突。落选。

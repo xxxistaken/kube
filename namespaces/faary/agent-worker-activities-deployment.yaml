@@ -92,8 +92,6 @@ spec:
                   key: rdsAgentWorkerPassword
             - name: DB_NAME
               value: agent_worker
-            - name: DB_SSL_MODE
-              value: disable
             # 指向 message 的 headless Service：DNS 返回每个 Ready 的 message Pod 地址，
             # 而不是 kube-proxy 的虚拟 IP（gRPC 侧可据此配 dns resolver / round_robin）。
             - name: MESSAGE_SERVICE
