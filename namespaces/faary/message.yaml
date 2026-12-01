@@ -37,7 +37,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.4
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.5
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -62,7 +62,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.4
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
