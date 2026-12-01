@@ -23,7 +23,7 @@ Status: implemented
 
 四条共同的约定：
 
-1. **镜像与入口**：应用镜像统一为 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.3`（2026-11-30 由 0.0.1 升到 0.0.2，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；2026-12-01 升到 0.0.3，四个 Deployment 一起改）。`worker.dockerfile` 有意不设 ENTRYPOINT（同一镜像给多个进程用），因此每个 Deployment 用 `command` 指定入口（Kubernetes 的 `command` 覆盖镜像 ENTRYPOINT），不写 `args`。
+1. **镜像与入口**：应用镜像统一为 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.4`（2026-11-30 由 0.0.1 升到 0.0.2，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；2026-12-01 依次升到 0.0.3、0.0.4，每次四个 Deployment 一起改）。`worker.dockerfile` 有意不设 ENTRYPOINT（同一镜像给多个进程用），因此每个 Deployment 用 `command` 指定入口（Kubernetes 的 `command` 覆盖镜像 ENTRYPOINT），不写 `args`。
 2. **身份**：统一 `serviceAccountName: agent-worker`。S3 权限来自它的 EKS Pod Identity 关联，SA 与 IAM 关联都由人维护、不在本清单里（[SA note](../architecture/2026-11-30-add-faary-agent-worker-service-account.md)）。没有把 `automountServiceAccountToken` 关掉：Pod Identity 的 projected token 不依赖默认挂载，但保留默认值避免给以后的凭据链用法埋坑。
 3. **副本**：全部 `replicas: 1`（内部测试阶段）；扩容只改这一行。
 4. **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。服务专属变量沿用 README「`faary` 的 Secret `secrets` 与业务容器」的约定：activities 用 `rdsAgentWorkerPassword`（`DB_PASSWORD`）与 `rdsAgentWorkerUri`（init 迁移），dispatcher 用 `aiBase` / `aiKey` / `aiModel`；`MESSAGE_SERVICE` 固定为 `message:50050`（服务名 `message` + 显式端口，不依赖应用缺省端口），引用它的 activities 与 bridge 同时注入 `MESSAGE_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同一个键，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)）。2026-12-01 起 activities 另注入 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryTools`，与 tools 服务端 `GRPC_AUTH_TOKEN` 同一个键），形状与 `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` 一致，供 activities 里调 `tools` 的 gRPC 使用。activities 的 `DB_USER` / `DB_NAME` 都是 `agent_worker`，`DB_HOST` 用明文 writer endpoint（Secret 没有单独的 host 键），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。2026-12-01 按用户要求删掉 activities 的 `DB_SSL_MODE`（原值 `disable`）：应用不再收到这个变量，SSL 行为回到应用侧默认；其余 `DB_*` 不变。
@@ -61,6 +61,7 @@ Status: implemented
 - 把 `agent-bridge` 与 `agent-worker-activities` 的 `MESSAGE_SERVICE` 从 `message:50050` 改为 `message-headless:50050` 后重新渲染，client 与 server dry-run 通过（2026-12-01，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)）；
 - 删掉 `agent-worker-activities` 主容器的 `DB_SSL_MODE=disable` 后重新渲染，`kubectl kustomize namespaces/faary` 里 activities 的 `DB_*` 只剩 `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、不再出现 `DB_SSL_MODE`，client 与 server dry-run 通过（2026-12-01）；
 - 把四个 Deployment 的镜像从 `agent-worker:0.0.2` 升到 `0.0.3` 后重新渲染，`kubectl kustomize namespaces/faary` 中四处的镜像均为 `agent-worker:0.0.3`、migration init 仍为 `agent-worker-migration:0.0.1`，client 与 server dry-run 通过（2026-12-01）；
+- 把四个 Deployment 的镜像再升到 `agent-worker:0.0.4` 后重新渲染，`kubectl kustomize namespaces/faary` 中四处的镜像均为 `agent-worker:0.0.4`、migration init 仍为 `agent-worker-migration:0.0.1`，client 与 server dry-run 通过（2026-12-01）；
 - 给 activities 在 `MESSAGE_SERVICE_TOKEN` 之后加 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryTools`）后重新渲染，`kubectl kustomize namespaces/faary` 中两处值符合预期，client dry-run 通过（2026-12-01）；
 - **未在线上 apply**：镜像拉取、init 迁移、worker 连 Temporal / Aurora / S3 / 消息服务都需要人工应用后验证。连消息服务的端口（`50050`）同样只在应用后由 bridge / activities 的日志暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/agent-worker-activities -c migrate`）再确认 worker 就绪。
 
@@ -84,7 +85,7 @@ Status: implemented
 
 - 四个 Deployment 文件重复公共环境变量；换镜像 tag、bucket 或 SA 名要改四处；迁移镜像只在 activities 一处引用。
 - activities 每次 Pod 启动（重启、扩容、滚动更新）都会跑一次迁移；扩到多副本时后到的实例最多等 15s 锁，仍拿不到就失败、由 kubelet 重启 init 容器重试；迁移失败会让 activities 停在 `Init`，依赖它的 DB activity 全部不可用。
-- `agent-worker:0.0.3` 与 `agent-worker-migration:0.0.1` 是可变 tag：重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或换 tag。
+- `agent-worker:0.0.4` 与 `agent-worker-migration:0.0.1` 是可变 tag：重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或换 tag。
 - ECR 私有仓库的拉取权限在节点侧（EKS Auto Mode 节点角色）；仓库里没有 `imagePullSecrets`，拉取失败先查节点 IAM，而不是往清单里塞凭据。
 - `MESSAGE_SERVICE=message-headless:50050`（2026-12-01 起指向 message 的 headless Service，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)）用裸服务名加端口，只在 `faary` 命名空间内解析；消息服务若不在同一命名空间，需要改成 FQDN（并确认 NetworkPolicy）。端口与 `MESSAGE_SERVICE_TOKEN` 的 Secret 键名写死在清单里（`agent-bridge` 与 `agent-worker-activities` 各一处），消息服务换端口或轮换 token 要同步改这两处，并重启这两个 Deployment。`TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN` 同样写死在 activities 一处，tools 换端口或轮换 `grpcTokenFaaryTools` 要改这一处并重启 activities。
 - 四个 worker 共用一个 SA 与 S3 桶，CloudTrail 只能区分到角色，不能区分到进程。
