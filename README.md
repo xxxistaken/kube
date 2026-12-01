@@ -12,7 +12,7 @@
 namespaces/<namespace>/    # 一个命名空间及其资源，如 Namespace、工作负载、Service、ResourceQuota
 ```
 
-`namespaces/faary/` 是业务主命名空间，名字取自品牌 `faary`：业务应用及其资源都归属这里。`namespaces/development/` 是给开发者本地环境用的便捷工程——承载本地开发/调试所需的共享依赖（当前为 PostgreSQL、Valkey 与 Temporal；Temporal 以 Helm release 管理，见下文），只在本机或本地集群应用，**不部署到任何生产环境**，也不属于业务负载。
+`namespaces/faary/` 是业务主命名空间，名字取自品牌 `faary`：业务应用及其资源都归属这里。`namespaces/development/` 是给开发者本地环境用的便捷工程——承载本地开发/调试所需的共享依赖（当前为 PostgreSQL、Valkey 与 Temporal；Temporal 以 Helm release 管理，见下文），只在本机或本地集群应用，**不部署到任何生产环境**，也不属于业务负载。`namespaces/facilities/` 是开发期工具单元：一个无密码、无持久化的临时 Valkey，用来在调试时把数据快速塞进正在排查的服务；它不是 `development` 单元，按下面的应用边界同样不自动 apply。
 
 ## 应用
 
@@ -40,7 +40,7 @@ for d in namespaces/*/; do
 done
 ```
 
-这条循环会把 `development` 一并应用，因此只适用于开发者本地集群；生产环境只应用业务单元（当前为 `namespaces/faary/`），绝不能包含 `development`。它只覆盖 kustomize 清单：`development` 里由 Helm 管理的 Temporal 不在其中，见下文。
+这条循环会把 `development`、`facilities` 与 `cloudflare` 一并应用，因此只适用于开发者本地集群；生产环境只应用业务单元（当前为 `namespaces/faary/`），绝不能包含 `development`，也不要把 `facilities`（调试工具）接进生产发布流程。它只覆盖 kustomize 清单：`development` 里由 Helm 管理的 Temporal 不在其中，见下文。
 
 **`apply.sh` 不会删除任何对象。** 历史上脚本带 `kubectl apply --prune`，会把“配置里已经没有、但集群里仍带 `managed-by=<ns>` 标签”的对象直接删掉——对线上资源和手工创建的资源都过于激进，现已移除；直接透传 `--prune` / `--prune-allowlist` 会被脚本拒绝。
 
@@ -165,7 +165,7 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 - **token**：本单元引用同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键（Kubernetes 的 Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间里各自独立的 Secret）。它由人在集群侧创建，不由本单元创建或回收，也不在 `prune_allowlist` 里（`--list-prune` 不会报告它）：
 
   ```bash
-  kubectl create namespace cloudflare   # 或先跑 ./namespaces/cloudflare/apply.sh
+  kubectl create namespace cloudflare   # 首次 apply 前先建：apply.sh 的 server 预演要求命名空间已存在
   kubectl -n cloudflare create secret generic secrets --from-literal=cfTunnelToken='<tunnel token>'
   ```
 
@@ -174,6 +174,24 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 - **代价/前提**：`faary.ai` 的 zone 必须已托管在 Cloudflare；节点要能出网（NAT Gateway，TCP/UDP 7844、TCP 443 回退）；流量在 Cloudflare 边缘解密，UI 里的 workflow history（含会话内容）会经过第三方；Cloudflare 故障时 UI 不可达。
 
 细节、验证记录与取舍见 [note](.agents/notes/implemented/feature/2026-11-29-add-cloudflare-tunnel.md)。
+
+### `facilities` 单元：开发期的临时 Valkey
+
+`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`），只有一个 Valkey：单副本 Deployment `valkey` + ClusterIP Service `valkey:6379`。它不是给用户用的组件，而是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空。
+
+- **为什么不用 `development` 的 Valkey**：那个实例是本地开发的共享依赖（PVC + AOF + 密码），调试却经常发生在线上集群，那里没有 `development` 单元；把调试数据写进共享实例也会污染它。
+- **镜像**：`valkey/valkey:9-trixie`（与 `development` 同 tag），tag 记录见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)。
+- **资源**：`requests` `cpu: 100m` / `memory: 64Mi`，`limits` `memory: 64Mi`（CPU 不设 limit）；`--maxmemory 48mb` 让数据面留在容器上限之下，写满时写入返回 OOM 错误，而不是把容器 OOMKill。
+- **无持久化、无密码**：不挂卷，关掉 RDB 与 AOF，Pod 重建即清空；任何能访问该命名空间的 Pod 都能读写，只放临时调试数据。
+- **访问**：集群内 `valkey.facilities.svc.cluster.local:6379`（在 `facilities` 里可简写 `valkey:6379`）；本机 `kubectl -n facilities port-forward svc/valkey 6379:6379`。消费方在别的命名空间时要改成这个 FQDN，本仓库的业务清单没有接它。
+- **应用**：不属于 `development`，按下面的应用边界只由人确认后执行。首次需要先建命名空间——`apply.sh` 的 server dry-run 预演要求它已存在：
+
+  ```bash
+  kubectl create namespace facilities
+  ./namespaces/facilities/apply.sh
+  ```
+
+细节、取舍与只读校验记录见 [note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md)。
 
 ### 每个命名空间自带的 `apply.sh`
 
@@ -190,18 +208,18 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 
 `--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
 
-`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`）。漏列只会少报候选；新增资源类型时记得补一行。
+`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`，`facilities` 另有 `core/v1/Service`、`apps/v1/Deployment`）。漏列只会少报候选；新增资源类型时记得补一行。
 
 ## 应用边界（非 `development` 不自动 apply）
 
-**只有 `development` 单元可以在自动流程 / 无人值守的情况下 apply。** 涉及任何非 `development` 命名空间（当前 `faary`、`cloudflare`）的对象都不得自动 apply：
+**只有 `development` 单元可以在自动流程 / 无人值守的情况下 apply。** 涉及任何非 `development` 命名空间（当前 `faary`、`cloudflare`、`facilities`）的对象都不得自动 apply：
 
-- 它们依赖线上环境与集群外的东西（Aurora、两个命名空间各自的 Secret `secrets`、Cloudflare tunnel、域名与证书），依赖没就绪时 apply 只会把半成品写进线上；
-- agent / CI / 脚本都不执行 `kubectl apply -k namespaces/<ns>` 或 `apply.sh --yes`，只由人在明确要求后确认执行；`faary` 与 `cloudflare` 的 `apply.sh` 运行时会打印这条提示；
+- `faary` 与 `cloudflare` 依赖线上环境与集群外的东西（Aurora、两个命名空间各自的 Secret `secrets`、Cloudflare tunnel、域名与证书），依赖没就绪时 apply 只会把半成品写进线上；`facilities` 的依赖都在单元内，但它不是 `development` 单元，规则按单元判定；
+- agent / CI / 脚本都不执行 `kubectl apply -k namespaces/<ns>` 或 `apply.sh --yes`，只由人在明确要求后确认执行；`faary`、`cloudflare` 与 `facilities` 的 `apply.sh` 运行时会打印这条提示；
 - 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`apply.sh --list-prune`、`helm template` 可以随时跑；
 - `faary` 的 Temporal 由 Helm 管理，`helm upgrade --install` 同属线上操作，按同一规则只给命令、等人工执行。
 
-`development` 例外是因为它的依赖（PostgreSQL、Valkey、Temporal）全在同一单元内，不依赖任何线上环境。决策记录：[note](.agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md)。
+`facilities` 虽然也只依赖单元内资源（没有 Secret、没有 PVC），但它不是 `development` 单元，规则按单元而不是按依赖判定，因此同样不自动 apply；需要时由人单独执行 `./namespaces/facilities/apply.sh`。`development` 例外是因为它的依赖（PostgreSQL、Valkey、Temporal）全在同一单元内，不依赖任何线上环境。决策记录：[note](.agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md)。
 
 ## 约定
 
@@ -221,6 +239,8 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 ## 新增一个命名空间
 
 复制 `namespaces/faary/`，把目录名、`namespace.yaml` 的 `metadata.name` 与 `app.kubernetes.io/name`、以及 `kustomization.yaml` 里的 `managed-by` 值，全部改成新命名空间名。四处漏改一处，标签与候选范围就会落错位。目录里的 `apply.sh` 不用改——命名空间名取自目录名，要改的只是它那份 `prune_allowlist`：按新单元实际会创建的类型补足。
+
+首次 apply 时集群里还没有这个命名空间：`apply.sh` 的 server dry-run 预演会报 `namespaces "<ns>" not found`（预演不落盘，命名空间内对象无法通过校验），先 `kubectl create namespace <ns>`（或 `kubectl apply -f namespaces/<ns>/namespace.yaml`）一次，之后的预演与 apply 都正常。
 
 ## 变更与决策
 

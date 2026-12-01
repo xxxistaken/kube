@@ -22,6 +22,7 @@
 | `development` | `postgres` StatefulSet | 主容器 | `postgres` | `18.7-trixie` | 本地开发数据库，库/用户 `faary` |
 | `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.11.2` | Tunnel connector，2 副本 |
+| `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。
 
@@ -51,6 +52,7 @@
 | 2026-12-01 | `faary` | `faary/message` | `0.0.4` | `0.0.5` | 未记录（提交信息只写 bump） | `0f76ab2` |
 | 2026-12-01 | `faary` | `faary/tools` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump） | `0f76ab2` |
 | 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.4` | `0.0.5` | 更新 `agent-worker-dispatcher` 的 system prompt（镜像内置内容变更；四个 Deployment 同一镜像，一起升） | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
+| 2026-12-01 | `facilities` | `valkey/valkey` | — | `9-trixie` | 引入开发期临时 Valkey（单副本、无持久化、无密码，用于把调试数据写进被排查的服务） | 见 [note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md) |
 
 ## 记录规则
 

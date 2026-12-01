@@ -11,10 +11,10 @@ agent 在本地集群反复 apply `development` 并做验证是安全的；但�
 ## Decision
 
 - **只有 `development` 单元允许在自动流程（agent 会话、脚本、CI）中 apply。**
-- **任何涉及非 `development` 命名空间的对象都不得自动 apply**：当前是 `faary` 与 `cloudflare`，以后新增的单元同样适用。具体做法：不执行 `kubectl apply -k namespaces/<ns>`，不执行 `namespaces/<ns>/apply.sh --yes`，不把这类单元接进任何自动化流程；只交付可渲染、可 diff 的配置与待人工执行的命令。
+- **任何涉及非 `development` 命名空间的对象都不得自动 apply**：当前是 `faary`、`cloudflare` 与 `facilities`，以后新增的单元同样适用。规则按单元判定，不按依赖是否自包含判定：`facilities` 只依赖单元内资源，但它不是 `development` 单元，同样不自动 apply。具体做法：不执行 `kubectl apply -k namespaces/<ns>`，不执行 `namespaces/<ns>/apply.sh --yes`，不把这类单元接进任何自动化流程；只交付可渲染、可 diff 的配置与待人工执行的命令。
 - **只读校验不受限**：`kubectl diff -k`、`apply.sh --dry-run`、`helm template`、`kubectl kustomize` 随时可以跑，用来确认配置正确。
 - **Helm 也按同一规则**：给 `faary` 安装/升级 Temporal 的 `helm upgrade --install` 属于线上操作，只给命令、由人确认后执行。
-- 规则写在 [AGENTS.md](../../../../AGENTS.md)（agent 入口）与 [README](../../../../README.md)（人入口）；`namespaces/faary/apply.sh` 与 `namespaces/cloudflare/apply.sh` 运行时会打印这条提示。
+- 规则写在 [AGENTS.md](../../../../AGENTS.md)（agent 入口）与 [README](../../../../README.md)（人入口）；`namespaces/faary/apply.sh`、`namespaces/cloudflare/apply.sh` 与 `namespaces/facilities/apply.sh` 运行时会打印这条提示。
 
 ## 为什么 development 是例外
 
