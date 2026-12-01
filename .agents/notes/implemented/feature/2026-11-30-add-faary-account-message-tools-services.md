@@ -41,7 +41,7 @@ Status: implemented
 | `CODE_HASH_KEY`（仅 `account`） | `secretKeyRef secrets/faaryAccountCodeHashKey`（2026-11-30 新增） |
 | `GRPC_CLIENT_TOKEN`（仅 `message`） | `secretKeyRef secrets/grpcTokenFaaryAccount`——`message` 调 `account` 的 gRPC 客户端 token（2026-11-30 新增，与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键） |
 | `ACCOUNT_GRPC_ADDR`（仅 `message`） | 字面量 `account:50050`（2026-11-30 新增） |
-| `WEBSITE_URL`（仅 `message`） | 字面量 `https://example.com`（2026-11-30 新增；production 必填，当前是占位域名） |
+| `WEBSITE_URL`（仅 `message`） | 字面量 `https://faary.ai`（2026-11-30 以占位域名新增，2026-12-01 改为品牌正式域名；production 必填） |
 | `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET` | `secrets/sendBlueApiKeyId` / `sendBlueApiKeySecret` / `sendBlueFromNumber` / `sendBlueSigningSecret` |
 | `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN` | `secrets/whatsAppToken` / `whatsAppPhoneNumberId` / `whatsAppAppSecret` / `whatsAppVerifyToken` |
 
@@ -64,7 +64,7 @@ command:
 
 下面是与本仓库能看到的应用代码仍然存在的冲突；这里记录现状，避免把“清单已写好”误当成“可以直接 apply”：
 
-1. **`APP_ENV=production` 的必填变量与 `account` 的 SMS adapter**。当前源码在 production 下会校验：`account` 需要 `GRPC_AUTH_TOKEN`、`CODE_HASH_KEY`，且 `SMS_STUB_ENABLED` 必须为 false；`message` 需要 `GRPC_AUTH_TOKEN`、`GRPC_CLIENT_TOKEN`、`WEBSITE_URL`；`tools` 需要 `GRPC_AUTH_TOKEN`。`GRPC_AUTH_TOKEN` 已于 2026-11-30 补齐（三个服务各引用自己的 `secrets/grpcTokenFaary*` 键），`account` 的 `CODE_HASH_KEY` 也已于同日由 `secrets/faaryAccountCodeHashKey` 注入，`message` 的 `GRPC_CLIENT_TOKEN` 也于同日注入（`secrets/grpcTokenFaaryAccount`，配 `ACCOUNT_GRPC_ADDR=account:50050`），见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；`message` 的 `WEBSITE_URL` 也已于同日以字面量 `https://example.com` 注入（占位域名）。至此三个服务在 production 下校验的必填变量都已注入，配置校验不再缺项；但 `account` 的 `SMS_STUB_ENABLED=false` 仍会走到“没有 production SMS adapter”的硬错误，等于该服务目前仍无法以 production 模式运行，需要应用侧或镜像侧先解决。
+1. **`APP_ENV=production` 的必填变量与 `account` 的 SMS adapter**。当前源码在 production 下会校验：`account` 需要 `GRPC_AUTH_TOKEN`、`CODE_HASH_KEY`，且 `SMS_STUB_ENABLED` 必须为 false；`message` 需要 `GRPC_AUTH_TOKEN`、`GRPC_CLIENT_TOKEN`、`WEBSITE_URL`；`tools` 需要 `GRPC_AUTH_TOKEN`。`GRPC_AUTH_TOKEN` 已于 2026-11-30 补齐（三个服务各引用自己的 `secrets/grpcTokenFaary*` 键），`account` 的 `CODE_HASH_KEY` 也已于同日由 `secrets/faaryAccountCodeHashKey` 注入，`message` 的 `GRPC_CLIENT_TOKEN` 也于同日注入（`secrets/grpcTokenFaaryAccount`，配 `ACCOUNT_GRPC_ADDR=account:50050`），见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；`message` 的 `WEBSITE_URL` 也已于同日注入，并在 2026-12-01 由占位域名改为品牌正式域名 `https://faary.ai`。至此三个服务在 production 下校验的必填变量都已注入，配置校验不再缺项；但 `account` 的 `SMS_STUB_ENABLED=false` 仍会走到“没有 production SMS adapter”的硬错误，等于该服务目前仍无法以 production 模式运行，需要应用侧或镜像侧先解决。
 此前记录的“三个服务共用同一个 `faary` 库、迁移工具共用 `schema_migrations` 表”冲突已在 2026-11-30 消除：每个服务改用独立库与登录用户（`faary_account` / `faary_message` / `faary_tools`），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。
 
 ## Alternatives considered
@@ -85,7 +85,7 @@ command:
 - 三个服务首次有了集群内的稳定名字与端口：`account:8000` / `message:8000` / `tools:8000`（HTTP）与 `:50050`（gRPC）；`agent-bridge` 既有的 `message:50050` 现在有 Service 可解析。
 - 三个 Deployment 文件与公共环境变量高度重复；换镜像 tag、公共变量或 Secret 键名要改三处（`tools` 还要多改 8 项）。
 - 按用户清单，`account` / `tools` 也会拿到 SendBlue/WhatsApp 凭据（目前不读取），扩大了这两个 Pod 里可见的 Secret 面；`APP_ENV=production` 下必填变量已齐，但 `account` 仍会因没有 production SMS adapter 而启动失败，见「已知限制」。
-- `message` 的 `WEBSITE_URL` 现在是占位值 `https://example.com`：正式域名确定后要改清单并重新 apply（环境变量不热更新），否则回调/链接类功能会指向 example.com。
+- `message` 的 `WEBSITE_URL` 现在是 `https://faary.ai`（2026-12-01 起；此前是占位域名 `https://example.com`）：域名变化要改清单并重新 apply（环境变量不热更新），否则回调/链接类功能会指向旧域名。
 - 三个服务各持一个 gRPC token（`GRPC_AUTH_TOKEN`），换/轮换其中一个只影响对应服务；但环境变量不热更新，改 Secret 后要重启使用方。
 - init 容器每次 Pod 启动都会跑迁移；迁移失败（数据库不可达、迁移 SQL 冲突）会让三个 Deployment 停在 `Init`，业务完全不可用。
 - `apply.sh` 的 `prune_allowlist` 增加了 `core/v1/Service`：删除某个 Service 后 `--list-prune` 能把它列为回收候选（仍只列不删）。
@@ -103,6 +103,7 @@ command:
 - `init` 容器的 `command` 从 `-path /app/migrations up` 改为 `-direction up`（镜像内 `cmd/migrate` 只认该 flag，迁移目录由 `MIGRATIONS_DIR` 决定），重新渲染并用 client/server dry-run 校验通过；
 - 把三个服务的 `DATABASE_URL` 从 `rdsFaaryUri` 改为各自的 `rdsFaary*Uri` 键后重新渲染，client dry-run 通过（2026-11-30，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)）；
 - 给 `message` 主容器加 `WEBSITE_URL=https://example.com` 后重新渲染，client 与 server dry-run 通过（2026-11-30）；
+- 把 `message` 的 `WEBSITE_URL` 从 `https://example.com` 改为 `https://faary.ai` 后重新渲染，client 与 server dry-run 通过（2026-12-01）；
 - 给 `message` 主容器加 `GRPC_CLIENT_TOKEN`（`secrets/grpcTokenFaaryAccount`）与 `ACCOUNT_GRPC_ADDR=account:50050` 后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - 给 `account` 主容器加 `CODE_HASH_KEY`（`secrets/faaryAccountCodeHashKey`）后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - 给三个服务的公共环境变量加 `GRPC_AUTH_TOKEN`（分别取 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`）、并把 `account` 的主容器与 init 迁移镜像升到 `account:0.0.2` 后重新渲染，client 与 server dry-run 通过（2026-11-30，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)）；
