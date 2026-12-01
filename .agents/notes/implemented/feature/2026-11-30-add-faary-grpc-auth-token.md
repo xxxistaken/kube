@@ -19,7 +19,7 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 清单侧共七处 `secretKeyRef`：
 
 - `namespaces/faary/account.yaml`、`message.yaml`、`tools.yaml` 的主容器各加 `GRPC_AUTH_TOKEN`，分别指向 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`；三个 `migrate` init 容器不注入（只连数据库）。
-- `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 在既有 `MESSAGE_SERVICE=message:50050` 之后各加 `MESSAGE_SERVICE_TOKEN`，指向 `grpcTokenFaaryMessage`——与 message 服务端 `GRPC_AUTH_TOKEN` 是**同一个键**，两端从同一处取值，轮换时不会错位。`dispatcher` / `sub-task-demo` 不引用 `MESSAGE_SERVICE`，不加。
+- `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 在既有 `MESSAGE_SERVICE` 之后各加 `MESSAGE_SERVICE_TOKEN`，指向 `grpcTokenFaaryMessage`——与 message 服务端 `GRPC_AUTH_TOKEN` 是**同一个键**，两端从同一处取值，轮换时不会错位。`dispatcher` / `sub-task-demo` 不引用 `MESSAGE_SERVICE`，不加。
 - `account.yaml` 另加 `CODE_HASH_KEY` ← `secrets/faaryAccountCodeHashKey`（同日追加：用户在 Secret 里新增该键后要求注入；production 必填的验证码哈希密钥，init 迁移容器不注入）。
 - `message.yaml` 另加 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount`、`ACCOUNT_GRPC_ADDR=account:50050` 与 `WEBSITE_URL=https://faary.ai`（同日追加：`message` 作为客户端调 account 的 gRPC，客户端 token 与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键；`WEBSITE_URL` 是 production 必填项，最初用占位域名 `https://example.com`，2026-12-01 改为品牌正式域名）。
 

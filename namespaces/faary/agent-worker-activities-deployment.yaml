@@ -93,8 +93,10 @@ spec:
               value: agent_worker
             - name: DB_SSL_MODE
               value: disable
+            # 指向 message 的 headless Service：DNS 返回每个 Ready 的 message Pod 地址，
+            # 而不是 kube-proxy 的虚拟 IP（gRPC 侧可据此配 dns resolver / round_robin）。
             - name: MESSAGE_SERVICE
-              value: message:50050
+              value: message-headless:50050
             # 调 message 的 gRPC 时带上 message 服务端校验的 token（同一个 Secret 键，
             # 对应 message 的 GRPC_AUTH_TOKEN）。
             - name: MESSAGE_SERVICE_TOKEN

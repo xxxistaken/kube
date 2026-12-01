@@ -174,7 +174,7 @@ env:
 ```
 
 - `account` / `message` / `tools` 的主容器各注入自己的 `GRPC_AUTH_TOKEN`；`migrate` init 容器不注入（只连数据库）。
-- 调用 `message:50050` 的两个 worker 进程额外注入 `MESSAGE_SERVICE_TOKEN`，与 message 服务端 `GRPC_AUTH_TOKEN` 引用**同一个键** `grpcTokenFaaryMessage`，轮换时两端不会错位。
+- 调用 `message-headless:50050` 的两个 worker 进程额外注入 `MESSAGE_SERVICE_TOKEN`，与 message 服务端 `GRPC_AUTH_TOKEN` 引用**同一个键** `grpcTokenFaaryMessage`，轮换时两端不会错位。
 - 三个 token 各管一个服务：轮换 `grpcTokenFaaryMessage` 会同时影响 message 与其两个调用方，需一起重启三个 Deployment。
 - token 是凭据：**不要**复制进清单、文档、日志或 Issue；本仓库只记录键名与形状。改 Secret 后要重启相关工作负载才生效。
 - 细节与取舍见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
@@ -219,7 +219,7 @@ env:
 | `message` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.1` | 同上 |
 | `tools` | `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.1` | 同上 |
 
-- **入口**：三个镜像都自带 ENTRYPOINT（`account-server` / `message-server` / `tools-server`），主容器不覆盖 `command`。Service 直接暴露容器监听的两个端口：`http` `8000`（`HTTP_ADDR=:8000`）与 `grpc` `50050`（`GRPC_ADDR=:50050`，现有 `agent-bridge` / `agent-worker-activities` 的 `MESSAGE_SERVICE=message:50050` 就指向它）。
+- **入口**：三个镜像都自带 ENTRYPOINT（`account-server` / `message-server` / `tools-server`），主容器不覆盖 `command`。Service 直接暴露容器监听的两个端口：`http` `8000`（`HTTP_ADDR=:8000`）与 `grpc` `50050`（`GRPC_ADDR=:50050`）。`agent-bridge` / `agent-worker-activities` 的 `MESSAGE_SERVICE` 自 2026-12-01 起改指 headless 的 `message-headless:50050`，这三个常规 Service 保留给 Cloudflare 入口与 `message` 调 `account` 等调用方。
 - **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（各自服务的 URI 键：`rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）。
 - **公共环境变量**（三个服务都注入）：`DATABASE_URL`（分别 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
@@ -229,7 +229,7 @@ env:
 - **`message` 的 `WEBSITE_URL`**：固定值 `https://faary.ai`（production 必填；2026-12-01 由占位域名 `https://example.com` 改为品牌正式域名）。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
-- **headless Service**：三个服务各另有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 [`headless-services.yaml`](namespaces/faary/headless-services.yaml)，`clusterIP: None`），DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡（客户端要配 DNS resolver，例如把目标写成 `dns:///account-headless:50050`）；常规 ClusterIP Service 的名称与端口不变，现有调用方与 Cloudflare 入口都不受影响。细节见 [note](.agents/notes/implemented/architecture/2026-12-01-add-faary-headless-services.md)。
+- **headless Service**：三个服务各另有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 [`headless-services.yaml`](namespaces/faary/headless-services.yaml)，`clusterIP: None`），DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡（客户端要配负载策略，例如 gRPC-go 的 `round_robin`；默认 `pick_first` 仍只连一个 Pod）；常规 ClusterIP Service 的名称与端口不变（Cloudflare 入口与 `message` 的 `ACCOUNT_GRPC_ADDR=account:50050` 仍用它），`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE` 已改为 `message-headless:50050`。细节见 [note](.agents/notes/implemented/architecture/2026-12-01-add-faary-headless-services.md)。
 - **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 的应用必填变量已全部注入（2026-11-30：三个服务的 `GRPC_AUTH_TOKEN`、`account` 的 `CODE_HASH_KEY`、`message` 的 `GRPC_CLIENT_TOKEN` 与 `WEBSITE_URL`），但 `account` 仍没有 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误），预计仍起不来，需要应用侧解决。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
@@ -250,7 +250,7 @@ env:
 - **数据库参数（仅 activities）**：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 取自 `secrets/rdsAgentWorkerPassword`、`DB_SSL_MODE=disable`；`DB_HOST` 直接用明文 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`（Secret 已没有单独的 host 键）。init 迁移用的 URI 是 `rdsAgentWorkerUri`。
 - **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
-- **`MESSAGE_SERVICE=message:50050`** 是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（`secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。
+- **`MESSAGE_SERVICE=message-headless:50050`**：2026-12-01 起指向 message 的 headless Service（DNS 返回每个 Ready 的 message Pod，而不是 kube-proxy 的虚拟 IP），仍是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（`secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。要让请求真的摊到多个 message Pod，应用侧还要配 gRPC 的 `round_robin`（默认 `pick_first` 仍只连一个 Pod）。
 
 应用与排障（**线上单元，只由人确认后执行**）：
 

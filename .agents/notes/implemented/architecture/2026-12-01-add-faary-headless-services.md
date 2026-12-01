@@ -20,18 +20,29 @@ Status: implemented
 
 四条共同约定：
 
-1. **与常规 Service 并存**：`account` / `message` / `tools` 三个 ClusterIP Service 原样保留、名称不变，headless 只是多一个寻址入口。现有调用方（`message` 的 `ACCOUNT_GRPC_ADDR=account:50050`、`agent-bridge` / `agent-worker-activities` 的 `MESSAGE_SERVICE=message:50050`）和 Cloudflare Tunnel 指向的 `*.faary.svc.cluster.local:8000` 都不需要改。
+1. **与常规 Service 并存**：`account` / `message` / `tools` 三个 ClusterIP Service 原样保留、名称不变，headless 是给需要按 Pod 粒度连接的调用方的另一个入口。Cloudflare Tunnel 指向的 `*.faary.svc.cluster.local:8000` 与 `message` 调 account 的 `ACCOUNT_GRPC_ADDR=account:50050` 继续走常规 Service。
 2. **端口集合与常规 Service 一致**：`http` 8000 与 `grpc` 50050 都暴露，`targetPort` 按容器端口名引用。客户端按需选其中一个：需要客户端负载均衡时用 `grpc`，只想按 Pod 直连排障时用 `http`。
 3. **`publishNotReadyAddresses` 保持默认 `false`**：只有 Ready 的 Pod 进入 Endpoints 与 DNS。滚动更新中或迁移 init 还没完成的 Pod 不会被解析到；代价是全部 Pod 都不 Ready 时 DNS 返回空，客户端要能重试。
 4. **标签与常规 Service 相同**：`app.kubernetes.io/name`（也是选择器）、`part-of: faary`、`component: api`；`managed-by` 仍由 `kustomization.yaml` 的 `labels` 转换器注入。`--list-prune` 的 `prune_allowlist` 里已经有 `core/v1/Service`，`apply.sh` 无需改动。
+
+### 调用方切换（2026-12-01，同一变更）
+
+与这三个 Service 同一批改动里，把**指向这三个服务的 agent-worker 环境变量换成了 headless 地址**（实际只有 message 被引用）：
+
+- `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 的 `MESSAGE_SERVICE` 从 `message:50050` 改为 `message-headless:50050`；
+- `agent-worker-dispatcher` 与 `agent-worker-sub-task-demo` 不引用这三个服务，没有可换的变量；
+- `message` 的 `ACCOUNT_GRPC_ADDR=account:50050` 属于服务间调用（`message` 不是 agent-worker 进程），本次不动。
+
+地址格式不变（裸服务名 + 显式端口），只是把解析目标从虚拟 IP 换成 Pod 列表。
 
 ### 怎样真的用上
 
 headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊由客户端决定：
 
-- gRPC-go 的默认 resolver 是 passthrough，直接连 `account-headless:50050` 仍只取解析结果里的一个地址；要分摊得把目标写成 `dns:///account-headless:50050`，并配 `round_robin` 之类的负载均衡配置（或由应用自己解析 DNS）。
+- gRPC-go 的默认负载策略是 `pick_first`：即使目标是 headless 名字，默认也只连解析到的第一个地址（近年版本默认用 DNS resolver，老版本默认 passthrough）。要分摊得配 `round_robin` 服务配置（必要时把目标写成 `dns:///account-headless:50050` 显式选 resolver）。
 - DNS 在建立连接时才重新解析；长连接不会因为扩缩容自动迁移，Pod 被替换后旧连接断开、由客户端重连。
-- `message` 的 `ACCOUNT_GRPC_ADDR`、worker 的 `MESSAGE_SERVICE` 目前仍是 `host:port` 形式，本变更有意不动它们——是否切到 headless 取决于应用侧有没有配 DNS resolver，属于应用仓库的改动。
+- worker 侧的 `MESSAGE_SERVICE` 现在指向 `message-headless:50050`，但值仍是纯 `host:port`：gRPC-go 的默认策略是 `pick_first`，会把 DNS 解析到的第一个地址作为连接，请求不会自动摊到所有 Pod。要让 `MESSAGE_SERVICE` 真正分摊，应用仓库还得给 dial 配 `round_robin` 服务配置（或改用 `dns:///` 目标）——headless 名字只是前提。
+- headless 至少让客户端能看到全部 Ready 的 Pod：message Pod 失效后，gRPC 重新解析时可选的下一个地址是另一个 Pod，而不是一个不变的虚拟 IP。
 
 ## Alternatives considered
 
@@ -46,14 +57,16 @@ headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊�
 ## Consequences
 
 - 三个服务各有两种集群内地址：`account:50050`（虚拟 IP，kube-proxy 转发）与 `account-headless:50050`（Pod 列表，客户端自选）。哪一个生效取决于调用方怎么连——清单已经把门打开，是否用上是应用侧的决定。
+- `agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE` 改指 `message-headless:50050` 后，连接目标是 Pod IP：message Pod 重启或滚动更新时旧地址消失，worker 靠 gRPC 重连 + 重新解析恢复；`pick_first` 下仍只连一个 Pod，真正的请求分摊要应用侧配 `round_robin`。
 - DNS 返回的是 Pod IP：Pod 重建后地址变化，长连接不会自动迁移，需要客户端 resolver 重新解析或重试。
 - 默认只发布 Ready Pod：滚动更新期间 Endpoints 会短暂为空，客户端必须处理解析为空或连接失败。
 - 多三个 Service 对象；`core/v1/Service` 已在 `faary` 的 `prune_allowlist` 里，`--list-prune` 的候选范围不变。
-- 未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只能由人确认后执行 `./namespaces/faary/apply.sh`。headless 对象对正在运行的 Pod 没有影响（不改现有 Service 与 Deployment）。
+- 未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只能由人确认后执行 `./namespaces/faary/apply.sh`。headless Service 本身对正在运行的 Pod 没有影响（不改现有 Service 的端口与名字），但两个 worker 的 `MESSAGE_SERVICE` 是环境变量、不会热更新，apply 后要 `kubectl -n faary rollout restart deploy/agent-worker-activities deploy/agent-bridge` 才生效。
 
 ## Verification
 
 - `kubectl kustomize namespaces/faary` 渲染出 6 个 Service（`account` / `message` / `tools` 与三个 `*-headless`）：三个 headless 都带 `clusterIP: None`、选择器 `app.kubernetes.io/name=<svc>`、`http` / `grpc` 两个命名端口，并自动带上 `managed-by: faary`；
 - `kubectl create --dry-run=client -f <渲染结果>` 通过；
 - `kubectl apply --dry-run=server -n default -f <渲染结果>` 通过（本地 OrbStack 集群没有 `faary` 命名空间，server dry-run 落在 `default`，只校验 API schema，未创建任何对象）；
+- 把 `agent-worker-activities` 与 `agent-bridge` 的 `MESSAGE_SERVICE` 改为 `message-headless:50050` 后重新渲染，两处值均为 `message-headless:50050`，client 与 server dry-run 再次通过（2026-12-01）；
 - 未在线上 apply，也没有验证实际 DNS 记录与 gRPC 客户端行为：应用之后在 `faary` 的 Pod 里跑 `nslookup account-headless.faary.svc.cluster.local` 才能确认返回的是 Pod 地址。

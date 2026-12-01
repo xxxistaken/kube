@@ -58,6 +58,7 @@ Status: implemented
 - 把 `agent-bridge` 与 `agent-worker-activities` 的 `MESSAGE_SERVICE` 从 `message` 改成 `message:50050` 后重新渲染，`kubectl kustomize namespaces/faary` 中两处值均为 `message:50050`，client 与 server dry-run 再次通过（2026-11-30）；
 - 把四个 Deployment 的镜像从 `agent-worker:0.0.1` 升到 `0.0.2`，并给 activities 与 bridge 在 `MESSAGE_SERVICE` 之后加 `MESSAGE_SERVICE_TOKEN`（`secrets/grpcTokenFaaryMessage`）后重新渲染，client 与 server dry-run 通过（2026-11-30，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)）；
 - 把 activities 的 `DB_*` 与 init 迁移切到 `agent_worker` 的键（`rdsAgentWorkerPassword` / `rdsAgentWorkerUri`、`DB_USER` / `DB_NAME=agent_worker`、`DB_HOST` 用明文 writer endpoint）后重新渲染，client dry-run 通过（2026-11-30，见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)）；
+- 把 `agent-bridge` 与 `agent-worker-activities` 的 `MESSAGE_SERVICE` 从 `message:50050` 改为 `message-headless:50050` 后重新渲染，client 与 server dry-run 通过（2026-12-01，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)）；
 - **未在线上 apply**：镜像拉取、init 迁移、worker 连 Temporal / Aurora / S3 / 消息服务都需要人工应用后验证。连消息服务的端口（`50050`）同样只在应用后由 bridge / activities 的日志暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/agent-worker-activities -c migrate`）再确认 worker 就绪。
 
 ## Alternatives considered
@@ -82,6 +83,6 @@ Status: implemented
 - activities 每次 Pod 启动（重启、扩容、滚动更新）都会跑一次迁移；扩到多副本时后到的实例最多等 15s 锁，仍拿不到就失败、由 kubelet 重启 init 容器重试；迁移失败会让 activities 停在 `Init`，依赖它的 DB activity 全部不可用。
 - `agent-worker:0.0.2` 与 `agent-worker-migration:0.0.1` 是可变 tag：重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或换 tag。
 - ECR 私有仓库的拉取权限在节点侧（EKS Auto Mode 节点角色）；仓库里没有 `imagePullSecrets`，拉取失败先查节点 IAM，而不是往清单里塞凭据。
-- `MESSAGE_SERVICE=message:50050` 用裸服务名加端口，只在 `faary` 命名空间内解析；消息服务若不在同一命名空间，需要改成 FQDN（并确认 NetworkPolicy）。端口与 `MESSAGE_SERVICE_TOKEN` 的 Secret 键名写死在清单里（`agent-bridge` 与 `agent-worker-activities` 各一处），消息服务换端口或轮换 token 要同步改这两处，并重启这两个 Deployment。
+- `MESSAGE_SERVICE=message-headless:50050`（2026-12-01 起指向 message 的 headless Service，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)）用裸服务名加端口，只在 `faary` 命名空间内解析；消息服务若不在同一命名空间，需要改成 FQDN（并确认 NetworkPolicy）。端口与 `MESSAGE_SERVICE_TOKEN` 的 Secret 键名写死在清单里（`agent-bridge` 与 `agent-worker-activities` 各一处），消息服务换端口或轮换 token 要同步改这两处，并重启这两个 Deployment。
 - 四个 worker 共用一个 SA 与 S3 桶，CloudTrail 只能区分到角色，不能区分到进程。
 - 仍未 apply：在人工执行前，集群里没有这四个 Deployment；`--list-prune` 新增 Deployment 只会改变候选范围，不改变“从不自动删除”的行为。

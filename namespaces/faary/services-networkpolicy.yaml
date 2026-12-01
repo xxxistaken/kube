@@ -2,7 +2,7 @@
 #
 # NetworkPolicy 是“选中即隔离”：本策略一旦选中这三个服务的 Pod，除下列规则外的
 # 入站流量都会被拒绝。因此同时放行同命名空间 `faary` 的 Pod 访问 8000 / 50050，
-# 保证服务间 gRPC（如 agent-bridge / agent-worker-activities → message:50050）与
+# 保证服务间 gRPC（如 agent-bridge / agent-worker-activities → message-headless:50050）与
 # 同命名空间的 HTTP 调用不受影响；cloudflare 只放行 8000，不开放 gRPC。
 #
 # - `kubernetes.io/metadata.name` 是 Kubernetes 1.21+ 自动打在 Namespace 上的标签；

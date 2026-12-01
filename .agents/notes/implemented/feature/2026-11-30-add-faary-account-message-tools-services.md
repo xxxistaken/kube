@@ -23,7 +23,7 @@ Status: implemented
 四条共同约定：
 
 1. **入口**：镜像自带 ENTRYPOINT（`/usr/local/bin/account-server` / `message-server` / `tools-server`），主容器不覆盖 `command`，也不写 `args`。
-2. **Service 名与端口**：Service 分别命名为 `account`、`message`、`tools`，与 `MESSAGE_SERVICE=message:50050` 等既有引用一致。Service 直接暴露容器监听的两个端口：`8000` 映射到容器 `http`，`50050` 映射到容器 `grpc`，供集群内服务间调用（现有 `agent-bridge` 与 `agent-worker-activities` 就在用 `message:50050`）。两个端口都加了名字，Service 的 `targetPort` 按名字引用，不重复写数字。
+2. **Service 名与端口**：Service 分别命名为 `account`、`message`、`tools`，与既有 `MESSAGE_SERVICE=message:50050` 引用一致（2026-12-01 起两个 worker 的 `MESSAGE_SERVICE` 改指 headless 的 `message-headless:50050`，这三个常规 Service 仍保留）。Service 直接暴露容器监听的两个端口：`8000` 映射到容器 `http`，`50050` 映射到容器 `grpc`，供集群内服务间调用（现有 `agent-bridge` 与 `agent-worker-activities` 就在用 `message:50050`）。两个端口都加了名字，Service 的 `targetPort` 按名字引用，不重复写数字。
 3. **健康检查**：三个镜像的 HTTP 端口都提供 `GET /healthz`（进程存活）与 `GET /readyz`（DB 可用），因此主容器配 `livenessProbe` / `readinessProbe`，都打 `http` 端口。
 4. **入站网络**：新增 `services-networkpolicy.yaml`（NetworkPolicy `services-allow-cloudflared`），用 `matchExpressions` 选中 `app.kubernetes.io/name in (account, message, tools)` 的三个 Pod，只放行 `cloudflare` 命名空间到 TCP `8000`、`faary` 命名空间到 TCP `8000` / `50050`。NetworkPolicy 选中即隔离，其他命名空间的入站默认拒绝；kubelet 探针与 `kubectl port-forward` 按语义始终允许，且只有 VPC CNI 开启 network policy 后才真正生效。
 
@@ -84,7 +84,7 @@ command:
 
 ## Consequences
 
-- 三个服务首次有了集群内的稳定名字与端口：`account:8000` / `message:8000` / `tools:8000`（HTTP）与 `:50050`（gRPC）；`agent-bridge` 既有的 `message:50050` 现在有 Service 可解析。
+- 三个服务首次有了集群内的稳定名字与端口：`account:8000` / `message:8000` / `tools:8000`（HTTP）与 `:50050`（gRPC）；`agent-bridge` 既有的 `message:50050` 现在有 Service 可解析（2026-12-01 起两个 worker 改指 `message-headless:50050`）。
 - 三个 Deployment 文件与公共环境变量高度重复；换镜像 tag、公共变量或 Secret 键名要改三处（`tools` 还要多改 8 项）。
 - 按用户清单，`account` / `tools` 也会拿到 SendBlue/WhatsApp 凭据（目前不读取），扩大了这两个 Pod 里可见的 Secret 面；`APP_ENV=production` 下必填变量已齐，但 `account` 仍会因没有 production SMS adapter 而启动失败，见「已知限制」。
 - `message` 的 `WEBSITE_URL` 现在是 `https://faary.ai`（2026-12-01 起；此前是占位域名 `https://example.com`）：域名变化要改清单并重新 apply（环境变量不热更新），否则回调/链接类功能会指向旧域名。

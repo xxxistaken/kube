@@ -6,9 +6,10 @@
 # round_robin）才能自己把请求摊到所有 Pod。
 #
 # 三个 headless Service 与各服务的常规 Service 并存、选择器相同：
-#   - `account:50050` 等既有地址不变，现有调用方（message 的 ACCOUNT_GRPC_ADDR、
-#     agent-bridge / agent-worker-activities 的 MESSAGE_SERVICE）与 Cloudflare 入口都不受影响；
-#   - 需要按 Pod 粒度连接时改用 `account-headless:50050` 等地址。
+#   - 常规 Service 的名称与端口不变：Cloudflare 入口（`*.faary.svc.cluster.local:8000`）
+#     与 `message` 调 account 的 `ACCOUNT_GRPC_ADDR=account:50050` 继续走虚拟 IP；
+#   - `agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE` 已改为
+#     `message-headless:50050`，新的调用方需要 Pod 粒度连接时用 `<svc>-headless:50050`。
 # 端口与常规 Service 一致（http 8000、grpc 50050），targetPort 按容器端口名引用。
 apiVersion: v1
 kind: Service
