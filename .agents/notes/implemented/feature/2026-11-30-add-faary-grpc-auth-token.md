@@ -14,12 +14,13 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 | --- | --- | --- |
 | `grpcTokenFaaryAccount` | `account` 主容器的服务端校验，以及调 account 的 `message` 的客户端 token | `GRPC_AUTH_TOKEN`（account）、`GRPC_CLIENT_TOKEN`（message） |
 | `grpcTokenFaaryMessage` | `message` 主容器的服务端校验，以及调 message 的 agent-worker 进程的客户端 token | `GRPC_AUTH_TOKEN`（message）、`MESSAGE_SERVICE_TOKEN`（activities / bridge） |
-| `grpcTokenFaaryTools` | `tools` 主容器 | `GRPC_AUTH_TOKEN` |
+| `grpcTokenFaaryTools` | `tools` 主容器的服务端校验，以及调 tools 的 agent-worker 进程的客户端 token | `GRPC_AUTH_TOKEN`（tools）、`TOOLS_SERVICE_TOKEN`（activities） |
 
-清单侧共七处 `secretKeyRef`：
+清单侧共八处 `secretKeyRef`：
 
 - `namespaces/faary/account.yaml`、`message.yaml`、`tools.yaml` 的主容器各加 `GRPC_AUTH_TOKEN`，分别指向 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`；三个 `migrate` init 容器不注入（只连数据库）。
 - `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 在既有 `MESSAGE_SERVICE` 之后各加 `MESSAGE_SERVICE_TOKEN`，指向 `grpcTokenFaaryMessage`——与 message 服务端 `GRPC_AUTH_TOKEN` 是**同一个键**，两端从同一处取值，轮换时不会错位。`dispatcher` / `sub-task-demo` 不引用 `MESSAGE_SERVICE`，不加。
+- `agent-worker-activities-deployment.yaml` 另在 `MESSAGE_SERVICE_TOKEN` 之后加 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN` ← `grpcTokenFaaryTools`（2026-12-01 追加：activities 也要调 tools 的 gRPC，客户端 token 与 tools 服务端 `GRPC_AUTH_TOKEN` 同一个键）；`agent-bridge` / `dispatcher` / `sub-task-demo` 不引用 tools，不加。
 - `account.yaml` 另加 `CODE_HASH_KEY` ← `secrets/faaryAccountCodeHashKey`（同日追加：用户在 Secret 里新增该键后要求注入；production 必填的验证码哈希密钥，init 迁移容器不注入）。
 - `message.yaml` 另加 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount`、`ACCOUNT_GRPC_ADDR=account:50050` 与 `WEBSITE_URL=https://faary.ai`（同日追加：`message` 作为客户端调 account 的 gRPC，客户端 token 与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键；`WEBSITE_URL` 是 production 必填项，最初用占位域名 `https://example.com`，2026-12-01 改为品牌正式域名）。
 
@@ -72,4 +73,5 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 - 给 `message` 主容器加 `GRPC_CLIENT_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryAccount`）与 `ACCOUNT_GRPC_ADDR=account:50050` 后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - 给 `message` 主容器加 `WEBSITE_URL=https://example.com` 后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - 把 `message` 的 `WEBSITE_URL` 从 `https://example.com` 改为 `https://faary.ai` 后重新渲染，client 与 server dry-run 通过（2026-12-01）；
+- 给 `agent-worker-activities` 加 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN` → `secrets/grpcTokenFaaryTools` 后重新渲染，`kubectl kustomize namespaces/faary` 中两处值符合预期、`TOOLS_SERVICE_TOKEN` 指向 `grpcTokenFaaryTools`，client dry-run 通过（2026-12-01）；
 - **未在线上 apply，也未拉取 0.0.2 镜像**：token 校验的实际行为、镜像是否包含对应改动，都要在人工应用后验证。

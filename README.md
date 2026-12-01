@@ -103,7 +103,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 | `aiModel` | 要使用的模型名 | 业务 worker `dispatcher` |
 | `grpcTokenFaaryAccount` | `account` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `account` 的 `GRPC_AUTH_TOKEN`、`message` 的 `GRPC_CLIENT_TOKEN` |
 | `grpcTokenFaaryMessage` | `message` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `message` 的 `GRPC_AUTH_TOKEN`、`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE_TOKEN` |
-| `grpcTokenFaaryTools` | `tools` 服务端校验入站 gRPC 的 token | `tools` 的 `GRPC_AUTH_TOKEN` |
+| `grpcTokenFaaryTools` | `tools` 服务端校验入站 gRPC 的 token；调用方用同一个值 | `tools` 的 `GRPC_AUTH_TOKEN`、`agent-worker-activities` 的 `TOOLS_SERVICE_TOKEN` |
 | `faaryAccountCodeHashKey` | `account` 计算验证码等凭据哈希用的密钥（`APP_ENV=production` 下必填） | `account` 的 `CODE_HASH_KEY` |
 
 每个服务连自己的库时**直接用对应服务的 URI 键**，不用再拿 host + 密码拼（以 `account` 为例）：
@@ -223,7 +223,7 @@ env:
 - **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（各自服务的 URI 键：`rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）。
 - **公共环境变量**（三个服务都注入）：`DATABASE_URL`（分别 `rdsFaaryAccountUri` / `rdsFaaryMessageUri` / `rdsFaaryToolsUri`）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET`、WhatsApp 的 `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`（均 `secretKeyRef`，键名见上一节）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
-- **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`，分别引用 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（init 迁移容器不注入）；调用 message 的 `agent-worker-activities` / `agent-bridge` 用 `MESSAGE_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryMessage` 键；`message` 调 account 时用 `GRPC_CLIENT_TOKEN` 引用 `grpcTokenFaaryAccount`（account 服务端校验的就是这个键）。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
+- **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`，分别引用 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（init 迁移容器不注入）；调用 message 的 `agent-worker-activities` / `agent-bridge` 用 `MESSAGE_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryMessage` 键，调用 tools 的 `agent-worker-activities` 用 `TOOLS_SERVICE_TOKEN` 引用同一个 `grpcTokenFaaryTools` 键；`message` 调 account 时用 `GRPC_CLIENT_TOKEN` 引用 `grpcTokenFaaryAccount`（account 服务端校验的就是这个键）。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
 - **`account` 额外的 `CODE_HASH_KEY`**：引用 `secrets/faaryAccountCodeHashKey`（production 必填的哈希密钥；init 迁移容器不注入）。
 - **`message` 调 account**：`ACCOUNT_GRPC_ADDR=account:50050`（固定值，同命名空间服务名 + 显式端口）与 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount`。
 - **`message` 的 `WEBSITE_URL`**：固定值 `https://faary.ai`（production 必填；2026-12-01 由占位域名 `https://example.com` 改为品牌正式域名）。
@@ -238,7 +238,7 @@ env:
 
 | Deployment | `command` | 作用 | 专属环境变量 |
 | --- | --- | --- | --- |
-| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_SSL_MODE`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
+| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_SSL_MODE`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN` |
 | `agent-worker-dispatcher` | `dispatcher` | `dispatcher` 任务队列（`DispatcherWorkflow` + 模型调用） | `AI_BASE` / `AI_KEY` / `AI_MODEL` |
 | `agent-worker-sub-task-demo` | `sub-task-demo` | `sub_task_demo` 任务队列（`SubTaskDemo`） | 无 |
 | `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
@@ -250,6 +250,7 @@ env:
 - **数据库参数（仅 activities）**：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 取自 `secrets/rdsAgentWorkerPassword`、`DB_SSL_MODE=disable`；`DB_HOST` 直接用明文 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`（Secret 已没有单独的 host 键）。init 迁移用的 URI 是 `rdsAgentWorkerUri`。
 - **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
+- **`TOOLS_SERVICE=tools-headless:50050`**：2026-12-01 起随 `TOOLS_SERVICE_TOKEN`（`secrets/grpcTokenFaaryTools`，与 tools 服务端 `GRPC_AUTH_TOKEN` 同键）一起注入 `agent-worker-activities`，指向 tools 的 headless Service，形状与下面的 `MESSAGE_SERVICE` 一致。
 - **`MESSAGE_SERVICE=message-headless:50050`**：2026-12-01 起指向 message 的 headless Service（DNS 返回每个 Ready 的 message Pod，而不是 kube-proxy 的虚拟 IP），仍是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（`secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。要让请求真的摊到多个 message Pod，应用侧还要配 gRPC 的 `round_robin`（默认 `pick_first` 仍只连一个 Pod）。
 
 应用与排障（**线上单元，只由人确认后执行**）：

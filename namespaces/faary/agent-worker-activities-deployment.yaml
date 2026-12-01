@@ -9,8 +9,9 @@
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
-# 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage 用作调 message 的
-# MESSAGE_SERVICE_TOKEN），由人在集群侧维护，不由本单元创建或回收。S3 走
+# 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryTools 用作调
+# message / tools 的 MESSAGE_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN），由人在集群侧维护，
+# 不由本单元创建或回收。S3 走
 # ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 apiVersion: apps/v1
 kind: Deployment
@@ -104,6 +105,17 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMessage
+            # 指向 tools 的 headless Service，理由同上面的 message-headless：
+            # DNS 直接返回每个 Ready 的 tools Pod 地址，而不是虚拟 IP。
+            - name: TOOLS_SERVICE
+              value: tools-headless:50050
+            # 调 tools 的 gRPC 时带上 tools 服务端校验的 token（同一个 Secret 键，
+            # 对应 tools 的 GRPC_AUTH_TOKEN）。
+            - name: TOOLS_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryTools
           resources:
             requests:
               cpu: 200m

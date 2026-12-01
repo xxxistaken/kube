@@ -27,9 +27,10 @@ Status: implemented
 
 ### 调用方切换（2026-12-01，同一变更）
 
-与这三个 Service 同一批改动里，把**指向这三个服务的 agent-worker 环境变量换成了 headless 地址**（实际只有 message 被引用）：
+与这三个 Service 同一批改动里，把**指向这三个服务的 agent-worker 环境变量换成了 headless 地址**（实际被引用的是 message 与 tools）：
 
 - `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 的 `MESSAGE_SERVICE` 从 `message:50050` 改为 `message-headless:50050`；
+- `agent-worker-activities` 同批新增 `TOOLS_SERVICE=tools-headless:50050`（与 `TOOLS_SERVICE_TOKEN` ← `secrets/grpcTokenFaaryTools` 一起，见 [gRPC token note](../feature/2026-11-30-add-faary-grpc-auth-token.md)），一开始就写 headless 地址，没有从常规 Service 改过来的过程；
 - `agent-worker-dispatcher` 与 `agent-worker-sub-task-demo` 不引用这三个服务，没有可换的变量；
 - `message` 的 `ACCOUNT_GRPC_ADDR=account:50050` 属于服务间调用（`message` 不是 agent-worker 进程），本次不动。
 
@@ -61,7 +62,7 @@ headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊�
 - DNS 返回的是 Pod IP：Pod 重建后地址变化，长连接不会自动迁移，需要客户端 resolver 重新解析或重试。
 - 默认只发布 Ready Pod：滚动更新期间 Endpoints 会短暂为空，客户端必须处理解析为空或连接失败。
 - 多三个 Service 对象；`core/v1/Service` 已在 `faary` 的 `prune_allowlist` 里，`--list-prune` 的候选范围不变。
-- 未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只能由人确认后执行 `./namespaces/faary/apply.sh`。headless Service 本身对正在运行的 Pod 没有影响（不改现有 Service 的端口与名字），但两个 worker 的 `MESSAGE_SERVICE` 是环境变量、不会热更新，apply 后要 `kubectl -n faary rollout restart deploy/agent-worker-activities deploy/agent-bridge` 才生效。
+- 未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只能由人确认后执行 `./namespaces/faary/apply.sh`。headless Service 本身对正在运行的 Pod 没有影响（不改现有 Service 的端口与名字），但 worker 的 `MESSAGE_SERVICE` / `TOOLS_SERVICE` 是环境变量、不会热更新，apply 后要 `kubectl -n faary rollout restart deploy/agent-worker-activities deploy/agent-bridge` 才生效。
 
 ## Verification
 
@@ -69,4 +70,5 @@ headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊�
 - `kubectl create --dry-run=client -f <渲染结果>` 通过；
 - `kubectl apply --dry-run=server -n default -f <渲染结果>` 通过（本地 OrbStack 集群没有 `faary` 命名空间，server dry-run 落在 `default`，只校验 API schema，未创建任何对象）；
 - 把 `agent-worker-activities` 与 `agent-bridge` 的 `MESSAGE_SERVICE` 改为 `message-headless:50050` 后重新渲染，两处值均为 `message-headless:50050`，client 与 server dry-run 再次通过（2026-12-01）；
+- `agent-worker-activities` 新增 `TOOLS_SERVICE=tools-headless:50050` 后重新渲染，渲染结果里该值为 `tools-headless:50050`，client dry-run 通过（2026-12-01）；
 - 未在线上 apply，也没有验证实际 DNS 记录与 gRPC 客户端行为：应用之后在 `faary` 的 Pod 里跑 `nslookup account-headless.faary.svc.cluster.local` 才能确认返回的是 Pod 地址。
