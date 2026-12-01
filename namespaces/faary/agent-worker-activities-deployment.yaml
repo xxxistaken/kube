@@ -13,6 +13,10 @@
 # message / tools 的 MESSAGE_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN），由人在集群侧维护，
 # 不由本单元创建或回收。S3 走
 # ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+#
+# 另有跨单元依赖：主容器用 FACILITIES_REDIS_HOST 指向 facilities 单元的 Valkey
+# （valkey.facilities）。facilities 不是 development 单元，同样由人单独 apply；
+# 该实例无密码、无持久化，只放临时调试数据。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -118,6 +122,15 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryTools
+            # facilities 单元的 Valkey（临时调试键值空间，清单在
+            # namespaces/facilities/，见 .agents/notes/implemented/feature/
+            # 2026-12-01-add-facilities-valkey.md）。跨命名空间，写成
+            # <Service>.<Namespace>；Pod 的 DNS 搜索域含 svc.cluster.local，
+            # 该短名会解析成 valkey.facilities.svc.cluster.local（服务端口 6379 见
+            # facilities/valkey-service.yaml）。只给 host，端口由应用侧决定；该实例
+            # 没有密码，因此没有配套的密码变量。
+            - name: FACILITIES_REDIS_HOST
+              value: valkey.facilities
           resources:
             requests:
               cpu: 200m

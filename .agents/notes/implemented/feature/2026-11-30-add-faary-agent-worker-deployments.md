@@ -14,7 +14,7 @@ Status: implemented
 
 | Deployment | `command` | 额外环境变量 |
 | --- | --- | --- |
-| `agent-worker-activities` | `activities` | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN` |
+| `agent-worker-activities` | `activities` | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN`、`FACILITIES_REDIS_HOST` |
 | `agent-worker-dispatcher` | `dispatcher` | `AI_BASE` / `AI_KEY` / `AI_MODEL` |
 | `agent-worker-sub-task-demo` | `sub-task-demo` | 无 |
 | `agent-bridge` | `bridge` | `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
@@ -26,7 +26,7 @@ Status: implemented
 1. **镜像与入口**：应用镜像统一为 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.5`（2026-11-30 由 0.0.1 升到 0.0.2，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；2026-12-01 依次升到 0.0.3、0.0.4、0.0.5，每次四个 Deployment 一起改：0.0.5 用于更新 `dispatcher` 的 system prompt，0.0.3 / 0.0.4 的原因见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 的更新历史）。`worker.dockerfile` 有意不设 ENTRYPOINT（同一镜像给多个进程用），因此每个 Deployment 用 `command` 指定入口（Kubernetes 的 `command` 覆盖镜像 ENTRYPOINT），不写 `args`。
 2. **身份**：统一 `serviceAccountName: agent-worker`。S3 权限来自它的 EKS Pod Identity 关联，SA 与 IAM 关联都由人维护、不在本清单里（[SA note](../architecture/2026-11-30-add-faary-agent-worker-service-account.md)）。没有把 `automountServiceAccountToken` 关掉：Pod Identity 的 projected token 不依赖默认挂载，但保留默认值避免给以后的凭据链用法埋坑。
 3. **副本**：全部 `replicas: 1`（内部测试阶段）；扩容只改这一行。
-4. **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`、`LOG_LEVEL=DEBUG`（2026-12-01 起固定值、四个主容器一致；golang-migrate 的 init 迁移容器不读它，所以不注入）。服务专属变量沿用 [`SECRETS.md`](../../../../SECRETS.md) 的约定：activities 用 `rdsAgentWorkerPassword`（`DB_PASSWORD`）与 `rdsAgentWorkerUri`（init 迁移），dispatcher 用 `aiBase` / `aiKey` / `aiModel`；`MESSAGE_SERVICE` 固定为 `message-headless:50050`（2026-12-01 起指向 message 的 headless Service，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)；裸服务名 + 显式端口，不依赖应用缺省端口），引用它的 activities 与 bridge 同时注入 `MESSAGE_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同一个键，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)）。2026-12-01 起 activities 另注入 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryTools`，与 tools 服务端 `GRPC_AUTH_TOKEN` 同一个键），形状与 `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` 一致，供 activities 里调 `tools` 的 gRPC 使用。activities 的 `DB_USER` / `DB_NAME` 都是 `agent_worker`，`DB_HOST` 用明文 writer endpoint（Secret 没有单独的 host 键），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。2026-12-01 按用户要求删掉 activities 的 `DB_SSL_MODE`（原值 `disable`）：应用不再收到这个变量，SSL 行为回到应用侧默认；其余 `DB_*` 不变。
+4. **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`、`LOG_LEVEL=DEBUG`（2026-12-01 起固定值、四个主容器一致；golang-migrate 的 init 迁移容器不读它，所以不注入）。服务专属变量沿用 [`SECRETS.md`](../../../../SECRETS.md) 的约定：activities 用 `rdsAgentWorkerPassword`（`DB_PASSWORD`）与 `rdsAgentWorkerUri`（init 迁移），dispatcher 用 `aiBase` / `aiKey` / `aiModel`；`MESSAGE_SERVICE` 固定为 `message-headless:50050`（2026-12-01 起指向 message 的 headless Service，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)；裸服务名 + 显式端口，不依赖应用缺省端口），引用它的 activities 与 bridge 同时注入 `MESSAGE_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryMessage`，与 message 服务端 `GRPC_AUTH_TOKEN` 同一个键，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)）。2026-12-01 起 activities 另注入 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryTools`，与 tools 服务端 `GRPC_AUTH_TOKEN` 同一个键），形状与 `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` 一致，供 activities 里调 `tools` 的 gRPC 使用。activities 的 `DB_USER` / `DB_NAME` 都是 `agent_worker`，`DB_HOST` 用明文 writer endpoint（Secret 没有单独的 host 键），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。2026-12-01 按用户要求删掉 activities 的 `DB_SSL_MODE`（原值 `disable`）：应用不再收到这个变量，SSL 行为回到应用侧默认；其余 `DB_*` 不变。2026-12-01 按用户要求给 activities 再加固定值 `FACILITIES_REDIS_HOST=valkey.facilities`，指向 [facilities 单元](2026-12-01-add-facilities-valkey.md)里 Valkey 的 ClusterIP Service——这是 `faary` 清单里唯一一处跨命名空间的地址：写成 `<Service>.<Namespace>`，靠 Pod 的 `svc.cluster.local` DNS 搜索域解析成 `valkey.facilities.svc.cluster.local`；清单里只给 host（端口 6379 在应用侧配置），该实例无密码，所以没有配套的密码变量；连通性上不需要改策略——`faary` 现有 NetworkPolicy 只限制入站，`facilities` 没有任何 NetworkPolicy。
 
 ## 数据库迁移
 
@@ -65,6 +65,7 @@ Status: implemented
 - 给 activities 在 `MESSAGE_SERVICE_TOKEN` 之后加 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryTools`）后重新渲染，`kubectl kustomize namespaces/faary` 中两处值符合预期，client dry-run 通过（2026-12-01）；
 - 把四个 Deployment 的镜像从 `agent-worker:0.0.4` 升到 `0.0.5`（更新 `dispatcher` 的 system prompt）后重新渲染，`kubectl kustomize namespaces/faary` 中四处的镜像均为 `agent-worker:0.0.5`、migration init 仍为 `agent-worker-migration:0.0.1`，client `--dry-run=client` 通过（2026-12-01）；
 - 给四个主容器（`bridge` / `activities` / `dispatcher` / `sub-task-demo`）加固定值 `LOG_LEVEL=DEBUG` 后重新渲染：`kubectl kustomize namespaces/faary` 中恰好四处 `name: LOG_LEVEL` / `value: DEBUG`，activities 的 init 容器 `migrate` 仍只有 `RDS_AGENT_WORKER_URI`，`kubectl apply --dry-run=client -f` 通过（2026-12-01）；
+- 给 activities 主容器在 `TOOLS_SERVICE_TOKEN` 之后加固定值 `FACILITIES_REDIS_HOST=valkey.facilities` 后重新渲染：`kubectl kustomize namespaces/faary` 中该变量恰好一处（`deployment.apps/agent-worker-activities`）、值为 `valkey.facilities`，`migrate` init 容器仍只有 `RDS_AGENT_WORKER_URI`；渲染结果 `kubectl apply --dry-run=client -f` 与 `kubectl apply --dry-run=server -n default -f` 都通过（2026-12-01）；
 - **未在线上 apply**：镜像拉取、init 迁移、worker 连 Temporal / Aurora / S3 / 消息服务都需要人工应用后验证。连消息服务的端口（`50050`）同样只在应用后由 bridge / activities 的日志暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/agent-worker-activities -c migrate`）再确认 worker 就绪。
 
 ## Alternatives considered
@@ -83,6 +84,12 @@ Status: implemented
 
 **每个 Deployment 都挂迁移 init 容器**——最初四个都挂，靠 advisory lock 处理并发；但 DB 访问只发生在 activities，其余三个 Pod 的迁移不会被用到，滚动更新还多等一次锁。现在只在 activities 上挂，schema 由它的 init 保证。落选。
 
+**`FACILITIES_REDIS_HOST` 用 FQDN `valkey.facilities.svc.cluster.local`**——更不依赖 DNS 搜索域，但用户指定固定值 `valkey.facilities`，且 Pod 的搜索域里本就有 `svc.cluster.local`、短名同解析，短名还更容易看出「Service + 命名空间」这层结构。落选。
+
+**把 `FACILITIES_REDIS_HOST` 也注入另外三个 Deployment**——本次需求只点名 activities；另外三个进程是否读这个变量没有确认，清单保持最小、避免给出误导性的依赖声明。落选。
+
+**把 `valkey.facilities` 的地址放进 Secret 或 ConfigMap**——它无密码、不是凭据，也不按环境变化；固定值直接写在清单里可读性最好。落选。
+
 ## Consequences
 
 - 四个 Deployment 文件重复公共环境变量；换镜像 tag、bucket 或 SA 名要改四处；迁移镜像只在 activities 一处引用。
@@ -91,4 +98,5 @@ Status: implemented
 - ECR 私有仓库的拉取权限在节点侧（EKS Auto Mode 节点角色）；仓库里没有 `imagePullSecrets`，拉取失败先查节点 IAM，而不是往清单里塞凭据。
 - `MESSAGE_SERVICE=message-headless:50050`（2026-12-01 起指向 message 的 headless Service，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)）用裸服务名加端口，只在 `faary` 命名空间内解析；消息服务若不在同一命名空间，需要改成 FQDN（并确认 NetworkPolicy）。端口与 `MESSAGE_SERVICE_TOKEN` 的 Secret 键名写死在清单里（`agent-bridge` 与 `agent-worker-activities` 各一处），消息服务换端口或轮换 token 要同步改这两处，并重启这两个 Deployment。`TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN` 同样写死在 activities 一处，tools 换端口或轮换 `grpcTokenFaaryTools` 要改这一处并重启 activities。
 - 四个 worker 共用一个 SA 与 S3 桶，CloudTrail 只能区分到角色，不能区分到进程。
+- `agent-worker-activities` 从 2026-12-01 起有一个跨单元运行时依赖：`FACILITIES_REDIS_HOST` 指向的 Valkey 在 `facilities` 单元，`faary` 的 apply 不会创建它。`facilities` 不存在时 Pod 照常启动（变量只是地址字符串），但用到这个键值空间的逻辑会在连接时报错；排障先看 `kubectl -n facilities get deploy valkey` 与 `valkey.facilities` 能否解析。该实例无密码、无持久化，不能放业务数据或凭据。
 - 仍未 apply：在人工执行前，集群里没有这四个 Deployment；`--list-prune` 新增 Deployment 只会改变候选范围，不改变“从不自动删除”的行为。

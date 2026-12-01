@@ -141,7 +141,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 | Deployment | `command` | 作用 | 专属环境变量 |
 | --- | --- | --- | --- |
-| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN` |
+| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN`、`FACILITIES_REDIS_HOST` |
 | `agent-worker-dispatcher` | `dispatcher` | `dispatcher` 任务队列（`DispatcherWorkflow` + 模型调用） | `AI_BASE` / `AI_KEY` / `AI_MODEL` |
 | `agent-worker-sub-task-demo` | `sub-task-demo` | `sub_task_demo` 任务队列（`SubTaskDemo`） | 无 |
 | `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
@@ -155,6 +155,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
 - **`TOOLS_SERVICE=tools-headless:50050`**：2026-12-01 起随 `TOOLS_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 tools 服务端 `GRPC_AUTH_TOKEN` 同键）一起注入 `agent-worker-activities`，指向 tools 的 headless Service，形状与下面的 `MESSAGE_SERVICE` 一致。
 - **`MESSAGE_SERVICE=message-headless:50050`**：2026-12-01 起指向 message 的 headless Service（DNS 返回每个 Ready 的 message Pod，而不是 kube-proxy 的虚拟 IP），仍是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。要让请求真的摊到多个 message Pod，应用侧还要配 gRPC 的 `round_robin`（默认 `pick_first` 仍只连一个 Pod）。
+- **`FACILITIES_REDIS_HOST=valkey.facilities`**（2026-12-01）：固定值，注入 `agent-worker-activities`，指向 [`facilities` 单元](namespaces/facilities/valkey-deployment.yaml)里 Valkey 的 ClusterIP Service。这是唯一一处跨命名空间的地址：写成「Service.命名空间」，靠 Pod 里 `svc.cluster.local` 这个 DNS 搜索域解析成 `valkey.facilities.svc.cluster.local`（端口 6379）。清单里只有 host，端口由应用侧决定；该实例**无密码**（所以没有配套的密码变量）、**无持久化**，只放临时调试数据，别放业务数据或凭据。连通性上不需要改 NetworkPolicy：`faary` 的现有策略只限制入站，`facilities` 没有任何策略。`facilities` 不是 `development` 单元，由人单独 apply，`faary` 的 apply 不会创建它。
 
 应用与排障（**线上单元，只由人确认后执行**）：
 
