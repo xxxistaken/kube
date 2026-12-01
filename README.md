@@ -243,7 +243,7 @@ env:
 | `agent-worker-sub-task-demo` | `sub-task-demo` | `sub_task_demo` 任务队列（`SubTaskDemo`） | 无 |
 | `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
 
-- **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.2`（2026-11-30 由 0.0.1 升上来），由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
+- **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.3`（2026-11-30 由 0.0.1 升到 0.0.2，2026-12-01 升到 0.0.3），由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
 - **副本**：全部 `replicas: 1`（内部测试阶段），扩容只改这一行。
 - **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。
 - **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连数据库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_WORKER_URI) up`，URI 取自 `secrets/rdsAgentWorkerUri`（用户与库都是 `agent_worker`）。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
