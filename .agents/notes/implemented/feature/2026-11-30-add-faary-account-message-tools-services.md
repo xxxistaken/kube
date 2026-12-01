@@ -18,6 +18,8 @@ Status: implemented
 | `message.yaml` | `message:0.0.1` | `8000` → `http`、`50050` → `grpc` |
 | `tools.yaml` | `tools:0.0.1` | `8000` → `http`、`50050` → `grpc` |
 
+三个服务在各自的常规 ClusterIP Service 之外，还各有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 `headless-services.yaml`，`clusterIP: None`），2026-12-01 新增，供需要按 Pod 粒度寻址的 gRPC 客户端做客户端负载均衡；常规 Service 的名称与端口不变，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)。
+
 四条共同约定：
 
 1. **入口**：镜像自带 ENTRYPOINT（`/usr/local/bin/account-server` / `message-server` / `tools-server`），主容器不覆盖 `command`，也不写 `args`。

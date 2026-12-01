@@ -229,6 +229,7 @@ env:
 - **`message` 的 `WEBSITE_URL`**：固定值 `https://faary.ai`（production 必填；2026-12-01 由占位域名 `https://example.com` 改为品牌正式域名）。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
+- **headless Service**：三个服务各另有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 [`headless-services.yaml`](namespaces/faary/headless-services.yaml)，`clusterIP: None`），DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡（客户端要配 DNS resolver，例如把目标写成 `dns:///account-headless:50050`）；常规 ClusterIP Service 的名称与端口不变，现有调用方与 Cloudflare 入口都不受影响。细节见 [note](.agents/notes/implemented/architecture/2026-12-01-add-faary-headless-services.md)。
 - **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 的应用必填变量已全部注入（2026-11-30：三个服务的 `GRPC_AUTH_TOKEN`、`account` 的 `CODE_HASH_KEY`、`message` 的 `GRPC_CLIENT_TOKEN` 与 `WEBSITE_URL`），但 `account` 仍没有 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误），预计仍起不来，需要应用侧解决。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
 
 ### `faary` 的业务 worker（agent-worker 四件套）

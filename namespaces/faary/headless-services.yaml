@@ -1,0 +1,78 @@
+# account / message / tools 的 headless Service（clusterIP: None）。
+#
+# 常规 ClusterIP Service 是 kube-proxy 的虚拟 IP：一条长连接建好后会一直固定在同一台
+# 后端 Pod 上，Deployment 扩到多副本也不会分摊——gRPC 用的正是长连接。headless Service
+# 不分配虚拟 IP，DNS 直接返回每个 Ready Pod 的地址，客户端（如 gRPC 的 dns resolver +
+# round_robin）才能自己把请求摊到所有 Pod。
+#
+# 三个 headless Service 与各服务的常规 Service 并存、选择器相同：
+#   - `account:50050` 等既有地址不变，现有调用方（message 的 ACCOUNT_GRPC_ADDR、
+#     agent-bridge / agent-worker-activities 的 MESSAGE_SERVICE）与 Cloudflare 入口都不受影响；
+#   - 需要按 Pod 粒度连接时改用 `account-headless:50050` 等地址。
+# 端口与常规 Service 一致（http 8000、grpc 50050），targetPort 按容器端口名引用。
+apiVersion: v1
+kind: Service
+metadata:
+  name: account-headless
+  labels:
+    app.kubernetes.io/name: account
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  # 不分配 ClusterIP：Endpoints/DNS 直接发布 Pod 地址（默认只发布 Ready 的 Pod）。
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: account
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+    - name: grpc
+      port: 50050
+      targetPort: grpc
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: message-headless
+  labels:
+    app.kubernetes.io/name: message
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: message
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+    - name: grpc
+      port: 50050
+      targetPort: grpc
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tools-headless
+  labels:
+    app.kubernetes.io/name: tools
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: tools
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+    - name: grpc
+      port: 50050
+      targetPort: grpc
+      protocol: TCP
