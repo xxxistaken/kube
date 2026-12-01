@@ -121,9 +121,19 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **`message` 调 account**：`ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`（显式 `dns:///` 选 resolver，走 headless Service 让客户端按 `round_robin` 分摊到各 Pod；2026-12-01 由 `account:50050` 改来）与 `GRPC_CLIENT_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)）；另设 `ACCOUNT_STUB_ENABLED=false` 关掉 `message` 内置的 account stub。
 - **`message` 的 `WEBSITE_URL`**：固定值 `https://faary.ai`（production 必填；2026-12-01 由占位域名 `https://example.com` 改为品牌正式域名）。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
-- **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod，只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
+- **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod 与下面的 `website`（共四个），只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
 - **headless Service**：三个服务各另有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 [`headless-services.yaml`](namespaces/faary/headless-services.yaml)，`clusterIP: None`），DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡（客户端要配负载策略，例如 gRPC-go 的 `round_robin`；默认 `pick_first` 仍只连一个 Pod）；常规 ClusterIP Service 的名称与端口不变（Cloudflare 入口仍走 `account:8000` 等常规地址；`message` 调 account 已改指 headless），`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE` 已改为 `message-headless:50050`。细节见 [note](.agents/notes/implemented/architecture/2026-12-01-add-faary-headless-services.md)。
 - **apply 前先看 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-account-message-tools-services.md) 的「已知限制」**：`APP_ENV=production` 的应用必填变量已全部注入（2026-11-30：三个服务的 `GRPC_AUTH_TOKEN`、`account` 的 `CODE_HASH_KEY`、`message` 的 `GRPC_CLIENT_TOKEN` 与 `WEBSITE_URL`），但 `account` 仍没有 production SMS adapter（`SMS_STUB_ENABLED=false` 会走硬错误），预计仍起不来，需要应用侧解决。三个服务现在各用独立库（`faary_account` / `faary_message` / `faary_tools`），不再共用 `schema_migrations`。
+
+### `faary` 的 website（官网 / 渠道绑定页）
+
+2026-12-01 新增第四个业务服务 `website`（面向公网，经 Cloudflare Tunnel 暴露）：清单 [`website.yaml`](namespaces/faary/website.yaml)（`Deployment` + `ClusterIP Service`），`replicas: 1`，镜像与当前 tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)。它承载官网、渠道绑定页与 OAuth 回调转发；资产短链渲染依赖 `brain`，待 `brain` 上线后启用。
+
+- **无状态**：只监听 `http 8000`（`HTTP_ADDR=:8000`），没有数据库，因此也没有 `migrate` init 容器；探针是 `GET /healthz`。镜像自带 ENTRYPOINT，主容器不覆盖 `command`。
+- **后端寻址**：`ACCOUNT_GRPC_ADDR=dns:///account-headless:50050` + `ACCOUNT_GRPC_TOKEN`（`secrets/grpcTokenFaaryAccount`）、`MESSAGE_GRPC_ADDR=dns:///message-headless:50050` + `MESSAGE_GRPC_TOKEN`（`secrets/grpcTokenFaaryMessage`），两个都走 headless Service；回调转发走内部 HTTP `TOOLS_HTTP_ADDR=http://tools:8000`。键映射见 [`SECRETS.md`](SECRETS.md)。
+- **`brain` 尚未上线**：`BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN` 有意不注入（留空即关闭资产短链与 Skill 管理），清单里也不引用 `grpcTokenFaaryBrain` 与 `brain-headless`；`brain` 上线后要在同一份清单里补回这两个变量、补登 Secret 键并更新 [`SECRETS.md`](SECRETS.md)。
+- **入口**：仍由 Cloudflare Tunnel 的 Public Hostname 转发到 `website.faary.svc.cluster.local:8000`（远端管理，不在本仓库）；[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 的 podSelector 已把 `website` 纳入，规则与 `account` / `message` / `tools` 共用一份（`cloudflare` → `8000`、同命名空间 → `8000` / `50050`），所以 `website` 没有单独的 NetworkPolicy。
+- **apply**：`faary` 是线上单元，只由人确认后执行 `./namespaces/faary/apply.sh`。细节、备选方案与验证记录见 [note](.agents/notes/implemented/feature/2026-12-01-add-faary-website-service.md)。
 
 ### `faary` 的业务 worker（agent-worker 四件套）
 

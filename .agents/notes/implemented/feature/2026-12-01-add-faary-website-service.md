@@ -8,16 +8,16 @@ Status: implemented
 
 ## Decision
 
-在 `namespaces/faary/` 新增 [website.yaml](../../../namespaces/faary/website.yaml)（`Deployment/website` + `Service/website`）并接入 Kustomize 与 NetworkPolicy：
+在 `namespaces/faary/` 新增 [website.yaml](../../../../namespaces/faary/website.yaml)（`Deployment/website` + `Service/website`）并接入 Kustomize 与 NetworkPolicy：
 
-- **镜像与无状态部署**：使用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.2`，`replicas: 1`，仅暴露 `http 8000`，无数据库，不配置 `migrate` initContainer。
+- **镜像与无状态部署**：使用 ECR 镜像 `faary/website`（当前 tag 见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)，不在本 note 重复），`replicas: 1`，仅暴露 `http 8000`，无数据库，不配置 `migrate` initContainer，探针为 `GET /healthz`。
 - **后端寻址与鉴权**：
   - `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050` + `ACCOUNT_GRPC_TOKEN`（`secrets/grpcTokenFaaryAccount`）
   - `MESSAGE_GRPC_ADDR=dns:///message-headless:50050` + `MESSAGE_GRPC_TOKEN`（`secrets/grpcTokenFaaryMessage`）
   - `TOOLS_HTTP_ADDR=http://tools:8000`
   - 线上暂未部署 `brain`，`BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN` 暂不注入（留空即关闭资产短链与 Skill 管理），待 `brain` 上线后再启用。
-- **网络策略**：将 `website` 加入 [services-networkpolicy.yaml](../../../namespaces/faary/services-networkpolicy.yaml) 的 `podSelector`，仅允许 `cloudflare` 命名空间访问 8000 与同命名空间内部访问。
-- **Kustomize**：在 [kustomization.yaml](../../../namespaces/faary/kustomization.yaml) 显式引入 `website.yaml`。
+- **网络策略**：将 `website` 加入 [services-networkpolicy.yaml](../../../../namespaces/faary/services-networkpolicy.yaml) 的 `podSelector`（该策略因此选中 `account` / `message` / `tools` / `website` 四个服务），仅允许 `cloudflare` 命名空间访问 8000 与同命名空间内部访问。
+- **Kustomize**：在 [kustomization.yaml](../../../../namespaces/faary/kustomization.yaml) 显式引入 `website.yaml`。
 
 ## Alternatives considered
 
@@ -26,5 +26,8 @@ Status: implemented
 
 ## Consequences
 
-- **前提依赖**：复用已有的 `secrets/grpcTokenFaaryAccount` 与 `secrets/grpcTokenFaaryMessage`；`brain` 尚未上线，当前不依赖 `grpcTokenFaaryBrain` 与 `brain-headless`。
+- **前提依赖**：复用已有的 `secrets/grpcTokenFaaryAccount` 与 `secrets/grpcTokenFaaryMessage`；`brain` 尚未上线，当前不依赖 `grpcTokenFaaryBrain` 与 `brain-headless`。`brain` 上线时要在 `website.yaml` 补 `BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN`，并在 [`SECRETS.md`](../../../../SECRETS.md) 补登 `grpcTokenFaaryBrain` 与 `website` 这个消费方（该键当前不在 29 个已登记键里）。
+- **文档落点**：镜像 tag 只记在 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)，Secret 键与消费方只记在 [`SECRETS.md`](../../../../SECRETS.md)（`ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`）；本 note 不重复这两类会持续变化的台账。
+- **没有 `/readyz`**：`website` 不连数据库，只配 `GET /healthz` 的 readiness / liveness——与 `account` / `message` / `tools` 的 `/readyz` 查库探针不同，不要照抄。
+- **网络策略只放行入站**：`website` 出站不受限，它要连 `account-headless` / `message-headless` 与 `tools:8000`；同命名空间规则里的 `50050` 端口对 `website` 没有意义（它只监听 8000），保留是为了与其它三个服务共用同一份策略。
 - **上线方式**：`faary` 为线上命名空间，需人工确认后执行 `./namespaces/faary/apply.sh`。

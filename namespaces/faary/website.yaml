@@ -2,7 +2,8 @@
 #
 # 无数据库，不需要 migrate initContainer。
 # 镜像自带 ENTRYPOINT（/usr/local/bin/website-server），主容器不覆盖 command。
-# 通过 gRPC（dns:/// + round_robin）调用 account / message / brain，通过内部 HTTP 转发 OAuth 回调到 tools。
+# 通过 gRPC 调 account / message（dns:/// 指向各自的 headless Service），
+# 通过内部 HTTP 把 OAuth 回调转发到 tools；brain 尚未上线，BRAIN_GRPC_* 暂不注入。
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
