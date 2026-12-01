@@ -57,7 +57,7 @@
 | 2026-12-01 | `faary` | `faary/website` | — | `0.0.1` | 新增官网 / 渠道绑定页 / 资产短链渲染 / OAuth 回调转发服务（首个清单，`Deployment` + `Service`） | `41eb3b9` |
 | 2026-12-01 | `faary` | `faary/website` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump，并列出去掉 `brain` 的 gRPC 环境变量） | `d03df30` |
 | 2026-12-01 | `faary` | `faary/message` | `0.0.5` | `0.0.6` | 未记录（提交信息只写 `message 升级到0.0.6`） | `f5a2f91` |
-| 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.5` | `0.0.6` | 用作 facilities 动态配置 `agent-worker-dispatcher` 的 system prompt：dispatcher 从 facilities 单元的 Valkey 读 system prompt 配置；四个 Deployment 同一镜像，一起升 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
+| 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.5` | `0.0.6` | 用作 facilities 动态配置 `agent-worker-dispatcher` 的 system prompt：facilities 地址仍只在 `agent-worker-activities` 的 `FACILITIES_REDIS_HOST`，dispatcher 本身不注入；四个 Deployment 同一镜像，一起升 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
 
 ## 记录规则
 
