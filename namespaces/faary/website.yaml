@@ -1,0 +1,111 @@
+# website：官网、渠道绑定页、资产短链渲染与 OAuth 回调转发服务（HTTP :8000）。
+#
+# 无数据库，不需要 migrate initContainer。
+# 镜像自带 ENTRYPOINT（/usr/local/bin/website-server），主容器不覆盖 command。
+# 通过 gRPC（dns:/// + round_robin）调用 account / message / brain，通过内部 HTTP 转发 OAuth 回调到 tools。
+# 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: website
+  labels:
+    app.kubernetes.io/name: website
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: web
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: website
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: website
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: web
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: website
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: HTTP_ADDR
+              value: ":8000"
+            - name: APP_ENV
+              value: "production"
+            - name: ACCOUNT_GRPC_ADDR
+              value: dns:///account-headless:50050
+            - name: ACCOUNT_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryAccount
+            - name: MESSAGE_GRPC_ADDR
+              value: dns:///message-headless:50050
+            - name: MESSAGE_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryMessage
+            - name: BRAIN_GRPC_ADDR
+              value: dns:///brain-headless:50050
+            - name: BRAIN_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryBrain
+            - name: TOOLS_HTTP_ADDR
+              value: http://tools:8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: website
+  labels:
+    app.kubernetes.io/name: website
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: website
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP

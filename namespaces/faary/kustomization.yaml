@@ -17,6 +17,8 @@ resources:
   - account.yaml
   - message.yaml
   - tools.yaml
+  # website：官网、渠道绑定页、资产短链渲染与 OAuth 回调转发服务（HTTP :8000，无数据库）。
+  - website.yaml
   # 三个服务各自的 headless Service（clusterIP: None）：DNS 直接返回每个 Ready Pod
   # 的地址，供 gRPC 客户端做客户端负载均衡；各服务的常规 ClusterIP Service 保持不变。
   - headless-services.yaml
