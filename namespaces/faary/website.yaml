@@ -59,7 +59,7 @@ spec:
             # 线上暂未部署 brain，留空 BRAIN_GRPC_ADDR 即可关闭资产短链与 Skill 管理；
             # 后续上线 brain 后再启用 BRAIN_GRPC_ADDR=dns:///brain-headless:50050 与 BRAIN_GRPC_TOKEN。
             - name: TOOLS_HTTP_ADDR
-              value: http://tools:8000
+              value: tools:8000
           readinessProbe:
             httpGet:
               path: /healthz
