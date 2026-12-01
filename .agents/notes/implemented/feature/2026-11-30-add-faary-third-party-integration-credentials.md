@@ -37,7 +37,7 @@ Status: implemented
 - **归属与既有键相同**：Secret 由人在集群侧维护，`apply.sh` 不创建也不回收，`--list-prune` 不报告它。本仓库的 `account` / `message` / `tools` 三个服务（2026-11-30 新增）已用 `secretKeyRef` 引用这些键，其余清单仍不引用；新增工作负载同样只写 `secretKeyRef`，不要把值复制进清单。三服务的注入方式见 [三服务 note](2026-11-30-add-faary-account-message-tools-services.md)。
 - **不做校验**：按要求只登记、不联调。拼错号码、token 过期、签名密钥或回调地址与平台不一致，都只在运行时暴露（401/403、签名失败、回调验证失败），排查先核对 Secret 里的键与平台后台，不要打印值。
 - **轮换**：在平台侧重新生成后同时更新对应键，再重启（或滚动更新）消费它的工作负载——环境变量不热更新。SendBlue 的 key ID/secret、WhatsApp token、TikTok client secret 与 `tiktokCredentialEncryptionKey` 的轮换各按平台流程走；`tiktokCredentialEncryptionKey` 一旦替换，此前用它加密存储的用户凭据需要能解密或重新授权，不能直接换掉。
-- **文档落点**：README 的「`faary` 的 Secret `secrets` 与业务容器」一节列出全部 23 个键（数据库 4、模型 3、第三方集成 16）；PROJECT_STRUCTURE 的 `namespaces/faary/` 行与 `namespaces/faary/temporal-values.yaml` 的前提注释同步列出分组（Temporal 不使用这些键）。
+- **文档落点**：这 16 个键记在 [`SECRETS.md`](../../../../SECRETS.md) 的「第三方集成（16）」一组，与其余 13 个键合计 `faary/secrets` 共 29 个；README 的 Secret 一节只保留清单侧约定并链接过去，PROJECT_STRUCTURE 的 `namespaces/faary/` 行只给指针。
 
 ## Alternatives considered
 

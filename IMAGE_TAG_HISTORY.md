@@ -1,0 +1,73 @@
+# 镜像与版本更新记录
+
+本仓库所有镜像 tag 与版本 pin 的**唯一记录处**：当前用哪个 tag、什么时候从哪个 tag 换到哪个 tag、为什么换。`README.md`、`PROJECT_STRUCTURE.md` 与 `.agents/notes/` 只链接到这里，不重复 tag，避免同一事实散落多处、只改一半。
+
+改动任何 `image:` 或 Temporal 的 chart / UI 版本时，在同一变更里更新本文件的「当前版本」与「更新历史」两节。
+
+## 当前版本
+
+下表是各清单与 values 里此刻的取值，与文件内容一一对应；发现不一致时以清单/values 为准并修正本表。
+
+| 单元 | 工作负载 / 位置 | 容器 | 镜像 | 当前 tag | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.4` | 四份清单同一镜像、不同 `command` 入口 |
+| `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.1` | golang-migrate v4.20.1，全仓库只此一处 |
+| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.2` | 两处是同一镜像，必须一起改 |
+| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.2` | 两处是同一镜像，必须一起改 |
+| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.1` | 两处是同一镜像，必须一起改 |
+| `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
+| `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
+| `development` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | 同上，本地集群 |
+| `development` | `temporal-web` | `web` | `temporalio/ui` | `2.58.1` | 同上 |
+| `development` | `postgres` StatefulSet | 主容器 | `postgres` | `18.7-trixie` | 本地开发数据库，库/用户 `faary` |
+| `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
+| `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.11.2` | Tunnel connector，2 副本 |
+
+> 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。
+
+## 更新历史
+
+按时间从旧到新。「旧 tag」为 `—` 表示该镜像首次入库。「原因」只写提交信息、values 注释或 note 里确实记着的内容；查不到就写「未记录」，不要事后猜。
+
+| 日期 | 单元 | 镜像 | 旧 tag | 新 tag | 原因 | 记录 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-14 | `development` | `postgres` | — | `18.7-trixie` | 引入本地开发用的 PostgreSQL | `08f4d8b` |
+| 2026-11-19 | `development` | `valkey/valkey` | — | `9-trixie` | 引入本地开发用的 Valkey（AOF 持久化、密码认证） | `da27577` |
+| 2026-11-24 | `development` | chart `temporal`（含 `temporalio/ui` 默认 tag） | — | chart `1.8.0` / appVersion `1.32.2` | 引入本地 Temporal（Helm release） | `91d6472` |
+| 2026-11-25 | `development` | `temporalio/ui` | `2.56.1`（chart 1.8.0 默认） | `2.58.1` | chart 默认 UI 的 CSP 用 `script-src 'strict-dynamic'` + sha256，Chrome 158+ 会整页白屏；2.58.1 改用 `'self'` 修复，故显式 pin | `94b3b49`，见 values 注释 |
+| 2026-11-29 | `faary` | chart `temporal` / `temporalio/ui` | — | chart `1.8.0` / UI `2.58.1` | 线上 Temporal 的 values 入库，沿用同一 UI pin | `335c398` |
+| 2026-11-29 | `cloudflare` | `cloudflare/cloudflared` | — | `2026.11.2` | 引入 Cloudflare Tunnel connector | `e5e888c` |
+| 2026-11-30 | `faary` | `faary/agent-worker` | — | `0.0.1` | 四个 worker Deployment 首次入库 | `479d9a1` |
+| 2026-11-30 | `faary` | `faary/agent-worker-migration` | — | `0.0.1` | `agent-worker-activities` 的 init 迁移镜像首次入库 | `479d9a1` |
+| 2026-11-30 | `faary` | `faary/account` / `faary/message` / `faary/tools` | — | `0.0.1` | 三个业务服务首次入库 | `b89bf40` |
+| 2026-11-30 | `faary` | `faary/account` | `0.0.1` | `0.0.2` | 配合 gRPC 认证（`GRPC_AUTH_TOKEN`）与 `account` 的 `CODE_HASH_KEY` 上线；0.0.1 会在配置校验阶段退出 | `8e3c9dc`，见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md) |
+| 2026-11-30 | `faary` | `faary/agent-worker` | `0.0.1` | `0.0.2` | 同轮：worker 侧带 gRPC 客户端 token 调 message / tools | `8e3c9dc`，见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md) |
+| 2026-12-01 | `faary` | `faary/message` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump） | `ca4a27b` |
+| 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump） | `be06d37` |
+| 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.3` | `0.0.4` | 未记录（提交信息只写 bump） | `523c4a3` |
+
+## 记录规则
+
+- **改 tag 必须同时更新本文件**：在「当前版本」改对应行，并在「更新历史」追加一行。只改一处会在下一次升级时误导人。
+- **同一镜像的所有出现一起改**：`account` / `message` / `tools` 的 init 容器与主容器同镜像；`agent-worker` 出现在四个 Deployment 里。只改一处会让同一 Pod 跑两个 tag，或让不同进程版本漂移。
+- **init 迁移镜像独立记录**：`agent-worker-migration` 与 `agent-worker` 是两个仓库、两套 tag，不要因为主镜像升级就顺手改它。
+- **第三方镜像与 chart pin 同样记录**：`postgres` / `valkey` / `cloudflared` 与 Temporal 的 chart、UI tag 都在本文件里，不只记录 ECR 业务镜像。
+- **原因写在提交信息里**：以后从本文件查不到原因时记「未记录」，不要凭版本号反推。
+- **历史只追加**：写错了追加一条更正行，不改旧行；「当前版本」始终反映清单与 values 的现状。
+
+## 操作注意
+
+- **`imagePullPolicy` 是 `IfNotPresent`，tag 可变**：重新 push 同名 tag 后 Pod 不会重拉，要 `kubectl -n <ns> rollout restart deploy/<name>`；正式发布优先发新 tag，不要覆盖旧 tag。
+- **tag 不是 digest**：目前没有用 `@sha256:` 固定内容；需要可复现时再另立决策。
+- **升级 `postgres` 要核对大版本**：大版本升级（如 17 → 18）不能只换 image 复用旧 PVC，要走 `pg_upgrade` 或 dump/restore；18 的 PGDATA 路径也与旧镜像不同，先看镜像与升级说明再动。
+- **升级 Temporal chart 时复核 UI pin**：chart 默认 UI tag 会随 chart 变，`web.image.tag` 这个 pin 要按当时的 release 说明重新确认（见两份 `temporal-values.yaml` 的注释），`numHistoryShards` 装完不可改。
+- **只读校验**（不会创建对象）：
+
+  ```bash
+  kubectl kustomize namespaces/faary | grep -n 'image:'
+  kubectl diff -k namespaces/faary -n faary
+  helm template temporal temporal --repo https://go.temporal.io/helm-charts \
+    --version 1.8.0 -n faary -f namespaces/faary/temporal-values.yaml | grep -n 'image:'
+  ```
+
+- **查历史**：`git log -p -G 'image:' -- namespaces` 能看到每次 tag 变更的完整 diff。

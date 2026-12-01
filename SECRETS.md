@@ -1,0 +1,177 @@
+# Secrets 清单与归属
+
+本仓库涉及的 Secret 只有三个，**全部由人在集群侧维护，不由本仓库创建、更新或回收**。本文件是它们键名、含义、消费方与维护归属的唯一记录处：`README.md` 与 `PROJECT_STRUCTURE.md` 只链接到这里；`.agents/notes/` 记录决策与取舍，不重复键表。
+
+Secret 的值只存在于集群：仓库、文档、日志与 Issue 都不保存值，只记录键名与形状。
+
+## 总览
+
+| 命名空间 | Secret | 键数 | 维护方（非本 repo） | 值的来源 |
+| --- | --- | --- | --- | --- |
+| `faary` | `secrets` | 29 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
+| `cloudflare` | `secrets` | 1 | 人，在集群侧写入 | Cloudflare Zero Trust 控制台生成 |
+| `development` | `secrets` | 2 | 人，在本地开发集群写入 | 本地开发自行决定 |
+
+三个 Secret 都不出现在 `kustomization.yaml` 里：`apply.sh` 不创建、不更新、不删除它们，它们也不在 `prune_allowlist` 里，`--list-prune` 不会报告它们。
+
+`faary` 的 29 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
+
+## 通用约定
+
+- **值不入库**：清单里只写 `secretKeyRef`，不把值复制进清单、文档、日志或 Issue。
+- **改完要重启**：Secret 通过环境变量注入，环境变量不热更新；改键值后要重启（或滚动更新）消费它的工作负载，否则旧 Pod 一直用旧值。
+- **不要带结尾换行**：`echo | base64` 会带上 `\n`，Temporal 会报 `password authentication failed`；用 `printf` 或 `kubectl create secret --from-literal` 写入。
+- **键名风格**：camelCase、小写开头（`rdsTemporalPassword`、`aiBase`、`grpcTokenFaaryAccount`）。Secret 名只能是 DNS-1123 小写形式，所以 `cloudflare` 的 token 放在键 `cfTunnelToken` 里。
+- **谁能读到**：能 `kubectl get secret`、或能 `kubectl exec` 进挂了该 Secret 的 Pod 的人都能拿到明文；轮换与排障都要按凭据对待。
+
+只看键名、不打印值的核对命令：
+
+```bash
+kubectl -n faary get secret secrets -o go-template='{{range $k, $v := .data}}{{$k}}{{"\n"}}{{end}}' | sort
+```
+
+查看 URI 的形状（主机与库名可见，账号密码被替换）：
+
+```bash
+kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
+  | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
+```
+
+## `faary/secrets`（29 个键）
+
+线上业务的全部凭据，分五组：数据库 6、模型接入 3、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 16。
+
+### 数据库（6）
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `rdsTemporalPassword` | PostgreSQL 用户 `temporal` 的密码，对 `temporal` / `temporal_visibility` 两库有全部权限 | 是 | Temporal（`faary/temporal-values.yaml` 的 `existingSecret: secrets` + `secretKey`） |
+| `rdsAgentWorkerPassword` | 用户 `agent_worker` 的密码（库 `agent_worker`） | 是 | `agent-worker-activities` → `DB_PASSWORD` |
+| `rdsAgentWorkerUri` | 完整连接串 `postgres://agent_worker:<密码>@<writer-endpoint>:5432/agent_worker`，可能带 `sslmode` 等查询参数 | 是 | `agent-worker-activities` 的 init `migrate` → `RDS_AGENT_WORKER_URI` |
+| `rdsFaaryAccountUri` | 完整连接串，用户与库都是 `faary_account` | 是 | `account` 的 init 与主容器 → `DATABASE_URL` |
+| `rdsFaaryMessageUri` | 完整连接串，用户与库都是 `faary_message` | 是 | `message` 的 init 与主容器 → `DATABASE_URL` |
+| `rdsFaaryToolsUri` | 完整连接串，用户与库都是 `faary_tools` | 是 | `tools` 的 init 与主容器 → `DATABASE_URL` |
+
+- **host 必须是集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`，不能是实例 endpoint（`prod-1-instance-1.…`）：故障切换后实例 endpoint 会变成 reader，写入失败。
+- 密码含 `@`、`:`、`/`、`#`、`?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
+- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；四个业务 URI 各自独立轮换。
+- 每个服务一个库、一个登录用户，三份迁移不再共用 `schema_migrations`。
+
+### 模型接入（3）
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段） | 否（标识） | `agent-worker-dispatcher` → `AI_BASE` |
+| `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` → `AI_KEY` |
+| `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` → `AI_MODEL` |
+
+- 三个键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
+- `aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
+
+### gRPC 认证（3）
+
+按**被调服务**各一份；服务端校验与调用方出示的是同一个键，轮换时不会错位。
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `grpcTokenFaaryAccount` | 调 `account` 的 gRPC token | 是 | `account` 服务端校验 → `GRPC_AUTH_TOKEN`；`message` 客户端 → `GRPC_CLIENT_TOKEN` |
+| `grpcTokenFaaryMessage` | 调 `message` 的 gRPC token | 是 | `message` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `MESSAGE_SERVICE_TOKEN` |
+| `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` → `TOOLS_SERVICE_TOKEN` |
+
+- 三个 `migrate` init 容器不注入这些 token（只连数据库）。
+- 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge`；轮换 `grpcTokenFaaryTools` 要重启 `tools` 与 `agent-worker-activities`；轮换 `grpcTokenFaaryAccount` 要重启 `account` 与 `message`。
+
+### `account` 哈希密钥（1）
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `faaryAccountCodeHashKey` | `account` 计算验证码等凭据哈希用的密钥，`APP_ENV=production` 下必填 | 是 | `account` → `CODE_HASH_KEY` |
+
+### 第三方集成（16）
+
+四个平台各 4 个键。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `sendBlueApiKeyId` | SendBlue 的 API key ID，与下面的 secret 成对 | 否（标识） | `account` / `message` / `tools` → `SENDBLUE_API_KEY_ID` |
+| `sendBlueApiKeySecret` | SendBlue 的 API key secret，调其 HTTP API 用 | 是 | 同上 → `SENDBLUE_API_SECRET_KEY` |
+| `sendBlueFromNumber` | 发信用的 SendBlue 号码，E.164 格式 | 否 | 同上 → `SENDBLUE_FROM_NUMBER` |
+| `sendBlueSigningSecret` | SendBlue webhook 的签名密钥，校验回调来源 | 是 | 同上 → `SENDBLUE_SIGNING_SECRET` |
+| `whatsAppToken` | WhatsApp Cloud API 的访问 token，调 Graph API 用 | 是 | 同上 → `WHATSAPP_TOKEN` |
+| `whatsAppPhoneNumberId` | WhatsApp Cloud API 的 phone number ID，发消息的路径参数 | 否 | 同上 → `WHATSAPP_PHONE_NUMBER_ID` |
+| `whatsAppAppSecret` | Meta App Secret，校验 webhook 的 `X-Hub-Signature-256` | 是 | 同上 → `WHATSAPP_APP_SECRET` |
+| `whatsAppVerifyToken` | webhook 回调 URL 验证 token，与 `hub.verify_token` 比对 | 是 | 同上 → `WHATSAPP_VERIFY_TOKEN` |
+| `tiktokClientKey` | TikTok 开放平台的 client key | 否（标识） | 仅 `tools` → `TIKTOK_CLIENT_KEY` |
+| `tiktokClientSecret` | TikTok 开放平台的 client secret | 是 | 仅 `tools` → `TIKTOK_CLIENT_SECRET` |
+| `tiktokRedirectUri` | TikTok OAuth 回调地址，必须与开发者后台登记的完全一致 | 否 | 仅 `tools` → `TIKTOK_REDIRECT_URI` |
+| `tiktokCredentialEncryptionKey` | 加密存储 TikTok 用户凭据（refresh token 等）用的密钥 | 是 | 仅 `tools` → `CREDENTIAL_ENCRYPTION_KEY` |
+| `instagramAppId` | Meta App ID（Instagram 登录/嵌入用的 App），与 App Secret 成对 | 否（标识） | 仅 `tools` → `INSTAGRAM_APP_ID` |
+| `instagramAppSecret` | Meta/Instagram App Secret，校验 webhook 签名 | 是 | 仅 `tools` → `INSTAGRAM_APP_SECRET` |
+| `instagramConfigId` | Instagram 登录/嵌入的配置 ID（OAuth `config_id`） | 否 | 仅 `tools` → `INSTAGRAM_CONFIG_ID` |
+| `instagramRedirectUri` | OAuth 回调地址，必须与平台后台登记的完全一致 | 否 | 仅 `tools` → `INSTAGRAM_REDIRECT_URI` |
+
+- **键名是 `instagram*`**：`instagramAppSecret` / `instagramConfigId` / `instagramRedirectUri` 线上最初录入时少打了一个 `a`（`instgram*`），2026-11-30 已在 Secret 里修正；`instagramAppId` 拼写一直正确。代码与清单按 `instagram*` 读取，旧日志里的 `instgram*` 只是历史残留，不要照抄。
+- **前缀即平台**：`sendBlue*` 对应 SendBlue，`whatsApp*` 对应 WhatsApp Cloud API（注意驼峰是 `whatsApp`），`tiktok*` 对应 TikTok，`instagram*` 对应 Instagram。同一平台的键一起轮换、一起核对。
+- **必须与平台后台一致**：`whatsAppVerifyToken`、`whatsAppAppSecret`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId`、`instagramAppId`、`instagramConfigId`、`instagramRedirectUri`、`tiktokRedirectUri` 差一个斜杠或大小写都会被拒，表现为回调验证失败或签名校验失败、消息进不来。
+- **`tiktokCredentialEncryptionKey` 不能直接换掉**：它加密存储了 TikTok 用户凭据（refresh token 等），替换前必须确认旧数据能解密，否则用户要重新授权。
+
+### 清单侧写法
+
+```yaml
+env:
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: secrets
+        key: rdsFaaryAccountUri   # message → rdsFaaryMessageUri；tools → rdsFaaryToolsUri
+```
+
+`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量：`DB_HOST` 是明文 writer endpoint（Secret 没有单独的 host 键），`DB_USER` / `DB_NAME` 为 `agent_worker`，`DB_PASSWORD` 取 `rdsAgentWorkerPassword`，init 迁移用 `rdsAgentWorkerUri`。变量名由应用决定，本文件只约定键名与来源。
+
+## `cloudflare/secrets`（1 个键）
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `cfTunnelToken` | remotely-managed Cloudflare Tunnel 的 token | 是 | `cloudflared` → `TUNNEL_TOKEN` |
+
+- 由人在 Cloudflare Zero Trust 控制台生成 tunnel token 后写入集群；`cloudflare` 与 `faary` 的 `secrets` 是两个命名空间里各自独立的 Secret。
+- 创建（token 用占位符，不要写进 shell 历史或仓库）：
+
+  ```bash
+  kubectl -n cloudflare create secret generic secrets --from-literal=cfTunnelToken='<tunnel token>'
+  ```
+
+## `development/secrets`（2 个键）
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `dbPassword` | PostgreSQL 用户 `faary` 的密码；本地 Temporal 的 `temporal` / `temporal_visibility` 两库也在同一实例上，复用此密码 | 是 | `postgres` → `POSTGRES_PASSWORD`；`development/temporal-values.yaml` 的 `existingSecret: secrets` + `secretKey` |
+| `vkPassword` | Valkey 的 `requirepass` 密码 | 是 | `valkey` → `VALKEY_PASSWORD`（在 `args` 里展开给 `--requirepass`） |
+
+- 只在开发者本地/本地集群使用；生产环境不使用这个单元。
+- **轮换 `dbPassword` 不会改已有库的密码**：它只是 StatefulSet 启动时传给镜像的初始密码；已有数据目录里用户的密码要另在库内修改，否则改完 Secret 后 Pod 反而连不上。
+
+## 键集变更（历史）
+
+记录本仓库文档层面对键集的增删；日期以首次登记进仓库为准，集群里实际写入的时间可能更早。
+
+| 日期 | Secret | 变更 | 说明 | 记录 |
+| --- | --- | --- | --- | --- |
+| 2026-11-14 | `development/secrets` | 新增 `dbPassword` | 随本地 PostgreSQL 引入 | `08f4d8b` |
+| 2026-11-19 | `development/secrets` | 新增 `vkPassword` | 随 Valkey 引入，作为 `--requirepass` | `da27577` |
+| 2026-11-29 | `faary/secrets` | 新增 `rdsTemporalPassword` | 线上 Temporal 入库并改指 Aurora writer endpoint | `690dfc2` |
+| 2026-11-29 | `cloudflare/secrets` | 新增 `cfTunnelToken` | 引入 Cloudflare Tunnel connector | `e5e888c` |
+| 2026-11-30 | `faary/secrets` | 新增 `rdsHost` / `rdsFaaryPassword` / `rdsFaaryUri` | 业务库先用单库单用户（当日即被下一条取代） | `7e08e94` |
+| 2026-11-30 | `faary/secrets` | 数据库键按服务拆分：删 `rdsHost` / `rdsFaaryPassword` / `rdsFaaryUri`，改为 `rdsAgentWorkerPassword` / `rdsAgentWorkerUri` + 三个 `rdsFaary*Uri` | 每服务一个库与登录用户 | `93c4585` |
+| 2026-11-30 | `faary/secrets` | 新增 `aiBase` / `aiKey` / `aiModel` | `dispatcher` 调 OpenAI 兼容 API | `3af1ded` |
+| 2026-11-30 | `faary/secrets` | 新增 14 个第三方集成键，同日追加 `tiktokRedirectUri`、补登 `instagramAppId`，共 16 个 | 只登记键名，未做连通性校验 | `02c6bb6`、`5b6b45c` |
+| 2026-11-30 | `faary/secrets` | 新增 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools` | 服务间 gRPC 认证，按被调服务各一份 | `8e3c9dc` |
+| 2026-11-30 | `faary/secrets` | 新增 `faaryAccountCodeHashKey` | `account` 的验证码哈希密钥 | `95c1fd7` |
+
+## 轮换与排障
+
+- **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
+- **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；四个业务 URI 各自独立轮换。
+- **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
+- **确认键数**：`faary/secrets` 登记 29 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。

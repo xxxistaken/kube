@@ -45,7 +45,7 @@ Status: implemented
 
 - **`aiBase` 是完整的 base**：worker 原样传给 `AsyncOpenAI(base_url=…)`，客户端不会补版本段；按 provider 文档写全（通常以 `/v1` 结尾）。
 - **轮换**：改 Secret 后要重启/滚动更新 worker 才生效（环境变量不热更新）；换模型只改 `aiModel`，换 provider 则 `aiBase` / `aiKey` / `aiModel` 一起改。
-- **文档落点**：README 的「`faary` 的 Secret `secrets` 与业务容器」一节列出这三个键与注入示例；`namespaces/faary/temporal-values.yaml` 的前提注释同步列出（Temporal 不使用它们）；PROJECT_STRUCTURE 的 `namespaces/faary/` 行提到它们。
+- **文档落点**：键表与注入示例集中在 [`SECRETS.md`](../../../../SECRETS.md)，README 的 Secret 一节只保留清单侧约定并链接过去；`namespaces/faary/temporal-values.yaml` 的前提注释同步提到（Temporal 不使用它们）；PROJECT_STRUCTURE 的 `namespaces/faary/` 行只给指针。
 
 ## Alternatives considered
 

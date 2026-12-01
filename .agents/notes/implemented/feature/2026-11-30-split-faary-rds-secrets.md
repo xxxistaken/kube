@@ -63,7 +63,7 @@ Status: implemented
   ```
 
 - 环境变量不热更新：改 Secret 之后必须重启或滚动更新使用它的 Pod。
-- 仓库与 README 只记录键名与形状；任何能读 Secret、或能 `kubectl exec` 进挂了它的 Pod 的人都能拿到 URI 里的明文凭据。
+- 仓库与 [`SECRETS.md`](../../../../SECRETS.md) 只记录键名与形状；任何能读 Secret、或能 `kubectl exec` 进挂了它的 Pod 的人都能拿到 URI 里的明文凭据。
 
 ## Verification
 
