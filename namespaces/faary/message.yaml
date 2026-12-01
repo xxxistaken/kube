@@ -97,6 +97,8 @@ spec:
                   name: secrets
                   key: grpcTokenFaaryAccount
             # account 的 Service 名 + 显式端口，只在 faary 命名空间内解析。
+            - name: ACCOUNT_STUB_ENABLED
+              value: "false"
             - name: ACCOUNT_GRPC_ADDR
               value: account:50050
             # 网站对外地址（production 必填），用品牌正式域名。
