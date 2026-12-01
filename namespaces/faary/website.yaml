@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: website
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.1
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -55,13 +55,8 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMessage
-            - name: BRAIN_GRPC_ADDR
-              value: dns:///brain-headless:50050
-            - name: BRAIN_GRPC_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: secrets
-                  key: grpcTokenFaaryBrain
+            # 线上暂未部署 brain，留空 BRAIN_GRPC_ADDR 即可关闭资产短链与 Skill 管理；
+            # 后续上线 brain 后再启用 BRAIN_GRPC_ADDR=dns:///brain-headless:50050 与 BRAIN_GRPC_TOKEN。
             - name: TOOLS_HTTP_ADDR
               value: http://tools:8000
           readinessProbe:

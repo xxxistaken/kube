@@ -10,12 +10,12 @@ Status: implemented
 
 在 `namespaces/faary/` 新增 [website.yaml](../../../namespaces/faary/website.yaml)（`Deployment/website` + `Service/website`）并接入 Kustomize 与 NetworkPolicy：
 
-- **镜像与无状态部署**：使用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.1`，`replicas: 1`，仅暴露 `http 8000`，无数据库，不配置 `migrate` initContainer。
+- **镜像与无状态部署**：使用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.2`，`replicas: 1`，仅暴露 `http 8000`，无数据库，不配置 `migrate` initContainer。
 - **后端寻址与鉴权**：
   - `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050` + `ACCOUNT_GRPC_TOKEN`（`secrets/grpcTokenFaaryAccount`）
   - `MESSAGE_GRPC_ADDR=dns:///message-headless:50050` + `MESSAGE_GRPC_TOKEN`（`secrets/grpcTokenFaaryMessage`）
-  - `BRAIN_GRPC_ADDR=dns:///brain-headless:50050` + `BRAIN_GRPC_TOKEN`（`secrets/grpcTokenFaaryBrain`）
   - `TOOLS_HTTP_ADDR=http://tools:8000`
+  - 线上暂未部署 `brain`，`BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN` 暂不注入（留空即关闭资产短链与 Skill 管理），待 `brain` 上线后再启用。
 - **网络策略**：将 `website` 加入 [services-networkpolicy.yaml](../../../namespaces/faary/services-networkpolicy.yaml) 的 `podSelector`，仅允许 `cloudflare` 命名空间访问 8000 与同命名空间内部访问。
 - **Kustomize**：在 [kustomization.yaml](../../../namespaces/faary/kustomization.yaml) 显式引入 `website.yaml`。
 
@@ -26,5 +26,5 @@ Status: implemented
 
 ## Consequences
 
-- **前提依赖**：集群内 `faary` 命名空间的 Secret `secrets` 需包含 `grpcTokenFaaryBrain` 键（`grpcTokenFaaryAccount` 与 `grpcTokenFaaryMessage` 已存在），且 `brain-headless` 服务上线后 `BRAIN_GRPC_ADDR` 方可解析。
+- **前提依赖**：复用已有的 `secrets/grpcTokenFaaryAccount` 与 `secrets/grpcTokenFaaryMessage`；`brain` 尚未上线，当前不依赖 `grpcTokenFaaryBrain` 与 `brain-headless`。
 - **上线方式**：`faary` 为线上命名空间，需人工确认后执行 `./namespaces/faary/apply.sh`。
