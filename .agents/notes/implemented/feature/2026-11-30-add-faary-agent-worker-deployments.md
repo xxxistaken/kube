@@ -39,6 +39,14 @@ Status: implemented
 - activities 扩到多副本时，多 Pod 同时启动由 golang-migrate 的 PostgreSQL advisory lock（默认 `-lock-timeout` 15s）串行，已是最新版本时是 no-op。
 - 前提：`migrations/` 的文件名必须符合 golang-migrate 的 `<version>_<name>.{up,down}.sql` 格式（当前是 `00001_init.{up,down}.sql`）。
 
+## 优雅关闭（仅 dispatcher）
+
+`agent-worker-dispatcher` 的 Pod 模板设 `terminationGracePeriodSeconds: 600`（10 分钟；Kubernetes 不设时默认 30s）。dispatcher 内部有 agent 逻辑，Pod 收到 SIGTERM 后还要把手上正在执行的任务收尾，默认 30s 不足以覆盖一次模型调用链路，会在收尾途中被 SIGKILL。
+
+- 这个字段只延长 kubelet 等容器退出的上限，**不保证任务一定完成**：应用侧仍要监听 SIGTERM、停止领取新任务并在 600s 内退出；超时后仍会 SIGKILL。
+- 只有 dispatcher 设置：activities / sub-task-demo / bridge 保持默认 30s，本次需求只点名 dispatcher。
+- 代价：滚动更新、`kubectl delete pod`、节点 drain 遇到在跑的任务时最多多等 10 分钟；`replicas: 1` 时默认 RollingUpdate（`maxSurge` 1 / `maxUnavailable` 0）会先起新 Pod 再停旧 Pod，服务不中断但发布完成时间会变长。要立刻删 Pod 只能用 `--force --grace-period=0`，代价是打断任务。
+
 ## 其它取舍
 
 - **没有 Service / Ingress / 探针**：四个进程都是 Temporal worker 或消息接入（`bridge`），只做出站连接；镜像也没有 HTTP 健康端口，探针没有可指向的东西。健康检查靠 Temporal worker 的 poller 日志与 `kubectl get pods`。
@@ -68,6 +76,7 @@ Status: implemented
 - 给 activities 主容器在 `TOOLS_SERVICE_TOKEN` 之后加固定值 `FACILITIES_REDIS_HOST=valkey.facilities` 后重新渲染：`kubectl kustomize namespaces/faary` 中该变量恰好一处（`deployment.apps/agent-worker-activities`）、值为 `valkey.facilities`，`migrate` init 容器仍只有 `RDS_AGENT_WORKER_URI`；渲染结果 `kubectl apply --dry-run=client -f` 与 `kubectl apply --dry-run=server -n default -f` 都通过（2026-12-01）；
 - 把四个 Deployment 的镜像从 `agent-worker:0.0.5` 升到 `0.0.6`（facilities 动态配置 `dispatcher` 的 system prompt）后重新渲染，`kubectl kustomize namespaces/faary` 中四处的镜像均为 `agent-worker:0.0.6`、migration init 仍为 `agent-worker-migration:0.0.1`，client 与 server dry-run 通过（2026-12-01）；
 - 撤回 `agent-worker-dispatcher` 的 `FACILITIES_REDIS_HOST`（facilities 地址只属于 activities）后重新渲染：`kubectl kustomize namespaces/faary` 中该变量恰好一处（`deployment.apps/agent-worker-activities`）、值为 `valkey.facilities`，`migrate` init 容器仍只有 `RDS_AGENT_WORKER_URI`；渲染结果 `kubectl apply --dry-run=client -f` 与 `kubectl apply --dry-run=server -n default -f` 都通过（2026-12-01）；
+- 给 `agent-worker-dispatcher` 的 Pod 模板加 `terminationGracePeriodSeconds: 600` 后重新渲染：`kubectl kustomize namespaces/faary` 中该字段恰好一处（`deployment.apps/agent-worker-dispatcher`），其余三个 worker 不出现；client 与 server dry-run 通过（2026-12-01）；
 - **未在线上 apply**：镜像拉取、init 迁移、worker 连 Temporal / Aurora / S3 / 消息服务都需要人工应用后验证。连消息服务的端口（`50050`）同样只在应用后由 bridge / activities 的日志暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/agent-worker-activities -c migrate`）再确认 worker 就绪。
 
 ## Alternatives considered
@@ -92,6 +101,10 @@ Status: implemented
 
 **把 `valkey.facilities` 的地址放进 Secret 或 ConfigMap**——它无密码、不是凭据，也不按环境变化；固定值直接写在清单里可读性最好。落选。
 
+**四个 worker 都设 `terminationGracePeriodSeconds: 600`**——activities / sub-task-demo / bridge 的任务通常较短，统一拉长会让滚动更新与节点维护无谓多等 10 分钟；只给 dispatcher。落选。
+
+**用 `preStop` 的 `sleep` 拖时间**——`preStop` 只是把 SIGTERM 推迟，并不会等任务收尾，还白占 grace 时间；`terminationGracePeriodSeconds` 才是 kubelet 等待容器退出的边界。落选。
+
 ## Consequences
 
 - 四个 Deployment 文件重复公共环境变量；换镜像 tag、bucket 或 SA 名要改四处；迁移镜像只在 activities 一处引用。
@@ -101,4 +114,5 @@ Status: implemented
 - `MESSAGE_SERVICE=message-headless:50050`（2026-12-01 起指向 message 的 headless Service，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)）用裸服务名加端口，只在 `faary` 命名空间内解析；消息服务若不在同一命名空间，需要改成 FQDN（并确认 NetworkPolicy）。端口与 `MESSAGE_SERVICE_TOKEN` 的 Secret 键名写死在清单里（`agent-bridge` 与 `agent-worker-activities` 各一处），消息服务换端口或轮换 token 要同步改这两处，并重启这两个 Deployment。`TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN` 同样写死在 activities 一处，tools 换端口或轮换 `grpcTokenFaaryTools` 要改这一处并重启 activities。
 - 四个 worker 共用一个 SA 与 S3 桶，CloudTrail 只能区分到角色，不能区分到进程。
 - `agent-worker-activities` 从 2026-12-01 起有一个跨单元运行时依赖：`FACILITIES_REDIS_HOST` 指向的 Valkey 在 `facilities` 单元，`faary` 的 apply 不会创建它。`facilities` 不存在时 Pod 照常启动（变量只是地址字符串），但用到这个键值空间的逻辑会在连接时报错；排障先看 `kubectl -n facilities get deploy valkey` 与 `valkey.facilities` 能否解析。该实例无密码、无持久化，不能放业务数据或凭据；0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置（地址仍只注入 activities），Valkey 重建或滚动后会清空，需要重新写入，读不到时是否回退到镜像内置 prompt 由应用侧决定（本仓库无法确认）。
+- dispatcher 的 `terminationGracePeriodSeconds: 600` 只影响删除 Pod 的路径（滚动更新、节点 drain、`kubectl delete pod`）：有任务在跑时最多等 10 分钟。应用侧不处理 SIGTERM 时，这 10 分钟只是延迟 SIGKILL，任务照样会断。
 - 仍未 apply：在人工执行前，集群里没有这四个 Deployment；`--list-prune` 新增 Deployment 只会改变候选范围，不改变“从不自动删除”的行为。

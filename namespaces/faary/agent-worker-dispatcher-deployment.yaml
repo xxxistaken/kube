@@ -31,6 +31,10 @@ spec:
         app.kubernetes.io/component: dispatcher
     spec:
       serviceAccountName: agent-worker
+      # dispatcher 内部有 agent 逻辑：收到 SIGTERM 后还要把手上在跑的任务收尾，
+      # 默认 30s 会在收尾途中被 SIGKILL。10 分钟只是 kubelet 等容器退出的上限，
+      # 应用侧仍要监听 SIGTERM、停止领取新任务并在时限内退出。
+      terminationGracePeriodSeconds: 600
       securityContext:
         seccompProfile:
           type: RuntimeDefault
