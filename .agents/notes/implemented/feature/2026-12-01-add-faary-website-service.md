@@ -14,7 +14,7 @@ Status: implemented
 - **后端寻址与鉴权**：
   - `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050` + `ACCOUNT_GRPC_TOKEN`（`secrets/grpcTokenFaaryAccount`）
   - `MESSAGE_GRPC_ADDR=dns:///message-headless:50050` + `MESSAGE_GRPC_TOKEN`（`secrets/grpcTokenFaaryMessage`）
-  - `TOOLS_HTTP_ADDR=http://tools:8000`
+  - `TOOLS_HTTP_ADDR=tools:8000`
   - 线上暂未部署 `brain`，`BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN` 暂不注入（留空即关闭资产短链与 Skill 管理），待 `brain` 上线后再启用。
 - **网络策略**：将 `website` 加入 [services-networkpolicy.yaml](../../../../namespaces/faary/services-networkpolicy.yaml) 的 `podSelector`（该策略因此选中 `account` / `message` / `tools` / `website` 四个服务），仅允许 `cloudflare` 命名空间访问 8000 与同命名空间内部访问。
 - **Kustomize**：在 [kustomization.yaml](../../../../namespaces/faary/kustomization.yaml) 显式引入 `website.yaml`。
