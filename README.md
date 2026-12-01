@@ -138,7 +138,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 - **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker`（当前 tag 与升级历史见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)），由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
 - **副本**：全部 `replicas: 1`（内部测试阶段），扩容只改这一行。
-- **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`。
+- **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`、`LOG_LEVEL=DEBUG`（2026-12-01 起固定值、四个进程一致，只注入主容器；init 迁移容器 `migrate` 不读它）。
 - **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连数据库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration`（tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)；golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_WORKER_URI) up`，URI 取自 `secrets/rdsAgentWorkerUri`（用户与库都是 `agent_worker`）。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
 - **数据库参数（仅 activities）**：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 取自 `secrets/rdsAgentWorkerPassword`；`DB_HOST` 直接用明文 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`（Secret 已没有单独的 host 键）。init 迁移用的 URI 是 `rdsAgentWorkerUri`。**`DB_SSL_MODE` 已于 2026-12-01 从主容器移除**（原值 `disable`），SSL 行为回到应用侧默认；init 迁移的 URI 自带 `sslmode` 查询参数，与本变量无关。
 - **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。

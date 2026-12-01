@@ -72,11 +72,15 @@ spec:
           command:
             - activities
           env:
-            # 所有 agent-worker 共用的两项。
+            # 所有 agent-worker 共用的三项。
             - name: TEMPORAL_SERVICE
               value: temporal-frontend:7233
             - name: S3_BUCKET
               value: agent-backup-783037964060-us-east-1-an
+            # 日志级别固定为 DEBUG，四个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这四处。
+            - name: LOG_LEVEL
+              value: DEBUG
             # activities 负责 database activities，因此需要数据库连接参数。
             # Secret 里本服务的数据库凭据只有 agent_worker 的整条 URI 与密码、没有 host 键，
             # 所以 host 沿用 Temporal values 里同一串 Aurora 集群 writer endpoint
