@@ -42,7 +42,7 @@ Status: implemented
 | `GRPC_AUTH_TOKEN` | 各服务自己的 token 键：`secretKeyRef secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`（2026-11-30 新增，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)） |
 | `CODE_HASH_KEY`（仅 `account`） | `secretKeyRef secrets/faaryAccountCodeHashKey`（2026-11-30 新增） |
 | `GRPC_CLIENT_TOKEN`（仅 `message`） | `secretKeyRef secrets/grpcTokenFaaryAccount`——`message` 调 `account` 的 gRPC 客户端 token（2026-11-30 新增，与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键） |
-| `ACCOUNT_GRPC_ADDR`（仅 `message`） | 字面量 `account:50050`（2026-11-30 新增） |
+| `ACCOUNT_GRPC_ADDR`（仅 `message`） | 字面量 `dns:///account-headless:50050`（2026-11-30 新增 `account:50050`，2026-12-01 改为 headless 地址）；同批加 `ACCOUNT_STUB_ENABLED=false` 关掉内置 account stub |
 | `WEBSITE_URL`（仅 `message`） | 字面量 `https://faary.ai`（2026-11-30 以占位域名新增，2026-12-01 改为品牌正式域名；production 必填） |
 | `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET` | `secrets/sendBlueApiKeyId` / `sendBlueApiKeySecret` / `sendBlueFromNumber` / `sendBlueSigningSecret` |
 | `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN` | `secrets/whatsAppToken` / `whatsAppPhoneNumberId` / `whatsAppAppSecret` / `whatsAppVerifyToken` |
@@ -66,7 +66,7 @@ command:
 
 下面是与本仓库能看到的应用代码仍然存在的冲突；这里记录现状，避免把“清单已写好”误当成“可以直接 apply”：
 
-1. **`APP_ENV=production` 的必填变量与 `account` 的 SMS adapter**。当前源码在 production 下会校验：`account` 需要 `GRPC_AUTH_TOKEN`、`CODE_HASH_KEY`，且 `SMS_STUB_ENABLED` 必须为 false；`message` 需要 `GRPC_AUTH_TOKEN`、`GRPC_CLIENT_TOKEN`、`WEBSITE_URL`；`tools` 需要 `GRPC_AUTH_TOKEN`。`GRPC_AUTH_TOKEN` 已于 2026-11-30 补齐（三个服务各引用自己的 `secrets/grpcTokenFaary*` 键），`account` 的 `CODE_HASH_KEY` 也已于同日由 `secrets/faaryAccountCodeHashKey` 注入，`message` 的 `GRPC_CLIENT_TOKEN` 也于同日注入（`secrets/grpcTokenFaaryAccount`，配 `ACCOUNT_GRPC_ADDR=account:50050`），见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；`message` 的 `WEBSITE_URL` 也已于同日注入，并在 2026-12-01 由占位域名改为品牌正式域名 `https://faary.ai`。至此三个服务在 production 下校验的必填变量都已注入，配置校验不再缺项；但 `account` 的 `SMS_STUB_ENABLED=false` 仍会走到“没有 production SMS adapter”的硬错误，等于该服务目前仍无法以 production 模式运行，需要应用侧或镜像侧先解决。
+1. **`APP_ENV=production` 的必填变量与 `account` 的 SMS adapter**。当前源码在 production 下会校验：`account` 需要 `GRPC_AUTH_TOKEN`、`CODE_HASH_KEY`，且 `SMS_STUB_ENABLED` 必须为 false；`message` 需要 `GRPC_AUTH_TOKEN`、`GRPC_CLIENT_TOKEN`、`WEBSITE_URL`；`tools` 需要 `GRPC_AUTH_TOKEN`。`GRPC_AUTH_TOKEN` 已于 2026-11-30 补齐（三个服务各引用自己的 `secrets/grpcTokenFaary*` 键），`account` 的 `CODE_HASH_KEY` 也已于同日由 `secrets/faaryAccountCodeHashKey` 注入，`message` 的 `GRPC_CLIENT_TOKEN` 也于同日注入（`secrets/grpcTokenFaaryAccount`，配 `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`，2026-12-01 由 `account:50050` 改来，见 [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)），见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)；`message` 的 `WEBSITE_URL` 也已于同日注入，并在 2026-12-01 由占位域名改为品牌正式域名 `https://faary.ai`。至此三个服务在 production 下校验的必填变量都已注入，配置校验不再缺项；但 `account` 的 `SMS_STUB_ENABLED=false` 仍会走到“没有 production SMS adapter”的硬错误，等于该服务目前仍无法以 production 模式运行，需要应用侧或镜像侧先解决。
 此前记录的“三个服务共用同一个 `faary` 库、迁移工具共用 `schema_migrations` 表”冲突已在 2026-11-30 消除：每个服务改用独立库与登录用户（`faary_account` / `faary_message` / `faary_tools`），见 [RDS 凭据 note](2026-11-30-split-faary-rds-secrets.md)。
 
 ## Alternatives considered

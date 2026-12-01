@@ -6,8 +6,9 @@
 #
 # 主容器的 GRPC_AUTH_TOKEN 取自 `secrets/grpcTokenFaaryMessage`，调用方（agent-bridge /
 # agent-worker-activities）用同一个键注入 MESSAGE_SERVICE_TOKEN；它自己调 account 时用
-# GRPC_CLIENT_TOKEN（`secrets/grpcTokenFaaryAccount`）与 ACCOUNT_GRPC_ADDR=account:50050；
-# WEBSITE_URL 是品牌正式域名 https://faary.ai。
+# GRPC_CLIENT_TOKEN（`secrets/grpcTokenFaaryAccount`）与
+# ACCOUNT_GRPC_ADDR=dns:///account-headless:50050（headless Service + round_robin 分摊到各 Pod），
+# 并设 ACCOUNT_STUB_ENABLED=false 关掉内置的 account stub；WEBSITE_URL 是品牌正式域名 https://faary.ai。
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
@@ -37,7 +38,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.5
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -62,7 +63,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -96,9 +97,12 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryAccount
-            # account 的 Service 名 + 显式端口，只在 faary 命名空间内解析。
+            # 关掉 message 内置的 account stub，改为调真实的 account 服务（地址见下一项）。
+            - name: ACCOUNT_STUB_ENABLED
+              value: "false"
+            # account 的 Headless Service，配合客户端 dns:/// + round_robin 支持多副本负载均衡。
             - name: ACCOUNT_GRPC_ADDR
-              value: account:50050
+              value: dns:///account-headless:50050
             # 网站对外地址（production 必填），用品牌正式域名。
             - name: WEBSITE_URL
               value: https://faary.ai

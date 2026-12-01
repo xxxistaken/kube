@@ -38,6 +38,16 @@ README 保留的是**清单侧行为**：URI 必须用集群 writer endpoint、�
 | `IMAGE_TAG_HISTORY.md` | 所有镜像 / chart / UI pin 的当前值与更新历史 | 镜像构建流水线；应用版本语义 |
 | `.agents/notes/` | 决策、备选方案与后果 | 会随时间增长的台账（键表、tag 列表） |
 
+## 与其他分支合并时（2026-12-01）
+
+`PROJECT_STRUCTURE.md` 与 `README.md` 已改成指针写法，但其他分支仍可能按旧习惯直接内联 tag 或键表，合并时同一行会冲突。约定：
+
+- **保留本主线的指针写法**，不为了少冲突回退成内联表格；冲突块一律按“本主线版本 + 把对方的事实折进台账”解决。
+- **对方的 tag 变更折进 `IMAGE_TAG_HISTORY.md`**：改「当前版本」对应行，并为每个 tag 迁移在「更新历史」补一行（旧 tag → 新 tag、提交号、能从提交信息读到的原因，读不到就写「未记录」）。
+- **对方的 Secret 键变更折进 `SECRETS.md`**：键表与键集变更历史各补一处。
+- **对方的非 tag 事实（环境变量取值、地址、开关）**：写进 `PROJECT_STRUCTURE.md` / `README.md` 与相关 note 的现状段落；带日期的 Verification 历史条目保留原样，不追改。
+- 本次合并 `origin/main` 的 4 个提交（`218d0aa`、`a40ced2`、`c06889c`、`0f76ab2`）即按此处理：tag 折进 `IMAGE_TAG_HISTORY.md`；`message` 的 `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050` 与 `ACCOUNT_STUB_ENABLED=false` 写进 `PROJECT_STRUCTURE.md` / `README.md` / 相关 note 的现状，旧的 inline 写法不入库。
+
 ## Alternatives considered
 
 - **继续留在 README**：读者不用跳转；但 README 已 334 行，键表与 tag 罗列占了近三分之一，而且同一事实仍要在 PROJECT_STRUCTURE 与 note 里重复，本次修正的 tag 漂移就是重复的代价。落选。
@@ -60,7 +70,7 @@ README 保留的是**清单侧行为**：URI 必须用集群 writer endpoint、�
 
 2026-12-01：
 
-- `kubectl kustomize namespaces/faary` 渲染出的 image 行与 `IMAGE_TAG_HISTORY.md`「当前版本」一致：`account:0.0.2`、`agent-worker:0.0.4`、`agent-worker-migration:0.0.1`、`message:0.0.2`、`tools:0.0.1`；
+- `kubectl kustomize namespaces/faary` 渲染出的 image 行与 `IMAGE_TAG_HISTORY.md`「当前版本」一致：`account:0.0.3`、`agent-worker:0.0.4`、`agent-worker-migration:0.0.1`、`message:0.0.5`、`tools:0.0.2`；
 - `kubectl kustomize namespaces/development` 为 `postgres:18.7-trixie`、`valkey/valkey:9-trixie`，`kubectl kustomize namespaces/cloudflare` 为 `cloudflare/cloudflared:2026.11.2`，均与文档一致；
 - 按表格首列统计 `SECRETS.md` 的键行：`faary/secrets` 29、`cloudflare/secrets` 1、`development/secrets` 2；
 - 两个新文档与改动过的 README / PROJECT_STRUCTURE / note 的相对链接检查通过（指向文件均存在）；

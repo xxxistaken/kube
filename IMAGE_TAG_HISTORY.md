@@ -12,9 +12,9 @@
 | --- | --- | --- | --- | --- | --- |
 | `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.4` | 四份清单同一镜像、不同 `command` 入口 |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.1` | golang-migrate v4.20.1，全仓库只此一处 |
-| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.2` | 两处是同一镜像，必须一起改 |
-| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.2` | 两处是同一镜像，必须一起改 |
-| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.1` | 两处是同一镜像，必须一起改 |
+| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.3` | 两处是同一镜像，必须一起改 |
+| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.5` | 两处是同一镜像，必须一起改 |
+| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.2` | 两处是同一镜像，必须一起改 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
 | `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
 | `development` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | 同上，本地集群 |
@@ -45,6 +45,11 @@
 | 2026-12-01 | `faary` | `faary/message` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump） | `ca4a27b` |
 | 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump） | `be06d37` |
 | 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.3` | `0.0.4` | 未记录（提交信息只写 bump） | `523c4a3` |
+| 2026-12-01 | `faary` | `faary/message` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump） | `218d0aa` |
+| 2026-12-01 | `faary` | `faary/message` | `0.0.3` | `0.0.4` | 未记录（提交信息只写 bump 与 headless Service，diff 里只有 tag 与 `ACCOUNT_GRPC_ADDR`） | `a40ced2` |
+| 2026-12-01 | `faary` | `faary/account` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump） | `0f76ab2` |
+| 2026-12-01 | `faary` | `faary/message` | `0.0.4` | `0.0.5` | 未记录（提交信息只写 bump） | `0f76ab2` |
+| 2026-12-01 | `faary` | `faary/tools` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump） | `0f76ab2` |
 
 ## 记录规则
 

@@ -22,7 +22,7 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 - `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 在既有 `MESSAGE_SERVICE` 之后各加 `MESSAGE_SERVICE_TOKEN`，指向 `grpcTokenFaaryMessage`——与 message 服务端 `GRPC_AUTH_TOKEN` 是**同一个键**，两端从同一处取值，轮换时不会错位。`dispatcher` / `sub-task-demo` 不引用 `MESSAGE_SERVICE`，不加。
 - `agent-worker-activities-deployment.yaml` 另在 `MESSAGE_SERVICE_TOKEN` 之后加 `TOOLS_SERVICE=tools-headless:50050` 与 `TOOLS_SERVICE_TOKEN` ← `grpcTokenFaaryTools`（2026-12-01 追加：activities 也要调 tools 的 gRPC，客户端 token 与 tools 服务端 `GRPC_AUTH_TOKEN` 同一个键）；`agent-bridge` / `dispatcher` / `sub-task-demo` 不引用 tools，不加。
 - `account.yaml` 另加 `CODE_HASH_KEY` ← `secrets/faaryAccountCodeHashKey`（同日追加：用户在 Secret 里新增该键后要求注入；production 必填的验证码哈希密钥，init 迁移容器不注入）。
-- `message.yaml` 另加 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount`、`ACCOUNT_GRPC_ADDR=account:50050` 与 `WEBSITE_URL=https://faary.ai`（同日追加：`message` 作为客户端调 account 的 gRPC，客户端 token 与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键；`WEBSITE_URL` 是 production 必填项，最初用占位域名 `https://example.com`，2026-12-01 改为品牌正式域名）。
+- `message.yaml` 另加 `GRPC_CLIENT_TOKEN` ← `secrets/grpcTokenFaaryAccount`、`ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`（2026-11-30 为 `account:50050`，2026-12-01 改为 headless 地址，并加 `ACCOUNT_STUB_ENABLED=false`）与 `WEBSITE_URL=https://faary.ai`（同日追加：`message` 作为客户端调 account 的 gRPC，客户端 token 与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键；`WEBSITE_URL` 是 production 必填项，最初用占位域名 `https://example.com`，2026-12-01 改为品牌正式域名）。
 
 镜像同时更新（ECR `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`）：
 
@@ -58,8 +58,8 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 - 三个服务现在能通过 `GRPC_AUTH_TOKEN` 这一项配置校验；`message` 服务端的校验与 activities / bridge 的客户端 token 来自同一个 Secret 键，轮换时改一处、重启五个 Deployment（`account` / `message` / `tools` / `agent-worker-activities` / `agent-bridge`）即可。
 - `grpcTokenFaary*` 是新的凭据面：能读 Secret 或 `kubectl exec` 进这些 Pod 的人就能拿到并调用对应服务的 gRPC。键值不入库，本仓库只记录键名。
 - 环境变量不热更新：改 Secret 后必须重启上述工作负载，否则旧 Pod 继续用旧 token（轮换期间会有一段时间校验失败）。
-- `account:0.0.2` / `agent-worker:0.0.4` 仍是可变 tag：重新 push 同名 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或改 tag。
-- 本仓库无法确认 0.0.2 / 0.0.4 镜像里是否真的按这些变量名读取 token（也确认不了是否已 push 到 ECR）；首次应用后要看主容器日志与 worker 到 `message:50050` 的调用结果。
+- `account:0.0.3` / `agent-worker:0.0.4` 仍是可变 tag：重新 push 同名 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或改 tag。
+- 本仓库无法确认 0.0.3 / 0.0.4 镜像里是否真的按这些变量名读取 token（也确认不了是否已 push 到 ECR）；首次应用后要看主容器日志与 worker 到 `message:50050` 的调用结果。
 - `account` 的 production 必填变量已补齐（`GRPC_AUTH_TOKEN` 与 `CODE_HASH_KEY`），但它还没有 production SMS adapter，预计仍起不来；`message` 的 production 必填变量也已补齐，`WEBSITE_URL` 已于 2026-12-01 从占位域名改为 `https://faary.ai`。`message` 到 `account` 的调用现在两端 token 同一个键，轮换只改一处。
 - 仍未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只由人执行 `./namespaces/faary/apply.sh`。
 

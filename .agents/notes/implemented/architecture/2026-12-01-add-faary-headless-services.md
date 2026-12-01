@@ -20,7 +20,7 @@ Status: implemented
 
 四条共同约定：
 
-1. **与常规 Service 并存**：`account` / `message` / `tools` 三个 ClusterIP Service 原样保留、名称不变，headless 是给需要按 Pod 粒度连接的调用方的另一个入口。Cloudflare Tunnel 指向的 `*.faary.svc.cluster.local:8000` 与 `message` 调 account 的 `ACCOUNT_GRPC_ADDR=account:50050` 继续走常规 Service。
+1. **与常规 Service 并存**：`account` / `message` / `tools` 三个 ClusterIP Service 原样保留、名称不变，headless 是给需要按 Pod 粒度连接的调用方的另一个入口。Cloudflare Tunnel 指向的 `*.faary.svc.cluster.local:8000` 继续走常规 Service；`message` 调 account 的 `ACCOUNT_GRPC_ADDR` 在同批之后（2026-12-01，`message` 0.0.5）改为 `dns:///account-headless:50050`。
 2. **端口集合与常规 Service 一致**：`http` 8000 与 `grpc` 50050 都暴露，`targetPort` 按容器端口名引用。客户端按需选其中一个：需要客户端负载均衡时用 `grpc`，只想按 Pod 直连排障时用 `http`。
 3. **`publishNotReadyAddresses` 保持默认 `false`**：只有 Ready 的 Pod 进入 Endpoints 与 DNS。滚动更新中或迁移 init 还没完成的 Pod 不会被解析到；代价是全部 Pod 都不 Ready 时 DNS 返回空，客户端要能重试。
 4. **标签与常规 Service 相同**：`app.kubernetes.io/name`（也是选择器）、`part-of: faary`、`component: api`；`managed-by` 仍由 `kustomization.yaml` 的 `labels` 转换器注入。`--list-prune` 的 `prune_allowlist` 里已经有 `core/v1/Service`，`apply.sh` 无需改动。
@@ -32,7 +32,7 @@ Status: implemented
 - `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 的 `MESSAGE_SERVICE` 从 `message:50050` 改为 `message-headless:50050`；
 - `agent-worker-activities` 同批新增 `TOOLS_SERVICE=tools-headless:50050`（与 `TOOLS_SERVICE_TOKEN` ← `secrets/grpcTokenFaaryTools` 一起，见 [gRPC token note](../feature/2026-11-30-add-faary-grpc-auth-token.md)），一开始就写 headless 地址，没有从常规 Service 改过来的过程；
 - `agent-worker-dispatcher` 与 `agent-worker-sub-task-demo` 不引用这三个服务，没有可换的变量；
-- `message` 的 `ACCOUNT_GRPC_ADDR=account:50050` 属于服务间调用（`message` 不是 agent-worker 进程），本次不动。
+- `message` 的 `ACCOUNT_GRPC_ADDR` 属于服务间调用（`message` 不是 agent-worker 进程）：本批 headless Service 入库时仍是 `account:50050`，同日随后（`message` 升 0.0.5 那批）改为 `dns:///account-headless:50050` 并加 `ACCOUNT_STUB_ENABLED=false`，让 `message` 也按 Pod 分摊。
 
 地址格式不变（裸服务名 + 显式端口），只是把解析目标从虚拟 IP 换成 Pod 列表。
 
@@ -71,4 +71,5 @@ headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊�
 - `kubectl apply --dry-run=server -n default -f <渲染结果>` 通过（本地 OrbStack 集群没有 `faary` 命名空间，server dry-run 落在 `default`，只校验 API schema，未创建任何对象）；
 - 把 `agent-worker-activities` 与 `agent-bridge` 的 `MESSAGE_SERVICE` 改为 `message-headless:50050` 后重新渲染，两处值均为 `message-headless:50050`，client 与 server dry-run 再次通过（2026-12-01）；
 - `agent-worker-activities` 新增 `TOOLS_SERVICE=tools-headless:50050` 后重新渲染，渲染结果里该值为 `tools-headless:50050`，client dry-run 通过（2026-12-01）；
+- 合并 `origin/main` 的 `message` 0.0.5 后重新渲染，`message` 的 `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`、`ACCOUNT_STUB_ENABLED=false`，三处 headless Service 与常规 Service 并存（2026-12-01）；
 - 未在线上 apply，也没有验证实际 DNS 记录与 gRPC 客户端行为：应用之后在 `faary` 的 Pod 里跑 `nslookup account-headless.faary.svc.cluster.local` 才能确认返回的是 Pod 地址。
