@@ -13,7 +13,7 @@
 | `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.5` | 四份清单同一镜像、不同 `command` 入口 |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.1` | golang-migrate v4.20.1，全仓库只此一处 |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.3` | 两处是同一镜像，必须一起改 |
-| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.5` | 两处是同一镜像，必须一起改 |
+| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.6` | 两处是同一镜像，必须一起改 |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.2` | 两处是同一镜像，必须一起改 |
 | `faary` | `website` | 主容器 | `faary/website` | `0.0.2` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
@@ -56,6 +56,7 @@
 | 2026-12-01 | `facilities` | `valkey/valkey` | — | `9-trixie` | 引入开发期临时 Valkey（单副本、无持久化、无密码，用于把调试数据写进被排查的服务） | 见 [note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md) |
 | 2026-12-01 | `faary` | `faary/website` | — | `0.0.1` | 新增官网 / 渠道绑定页 / 资产短链渲染 / OAuth 回调转发服务（首个清单，`Deployment` + `Service`） | `41eb3b9` |
 | 2026-12-01 | `faary` | `faary/website` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump，并列出去掉 `brain` 的 gRPC 环境变量） | `d03df30` |
+| 2026-12-01 | `faary` | `faary/message` | `0.0.5` | `0.0.6` | 未记录（提交信息只写 `message 升级到0.0.6`） | `f5a2f91` |
 
 ## 记录规则
 

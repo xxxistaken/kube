@@ -70,7 +70,7 @@ README 保留的是**清单侧行为**：URI 必须用集群 writer endpoint、�
 
 2026-12-01：
 
-- `kubectl kustomize namespaces/faary` 渲染出的 image 行与 `IMAGE_TAG_HISTORY.md`「当前版本」一致：`account:0.0.3`、`agent-worker:0.0.5`、`agent-worker-migration:0.0.1`、`message:0.0.5`、`tools:0.0.2`；
+- `kubectl kustomize namespaces/faary` 渲染出的 image 行与 `IMAGE_TAG_HISTORY.md`「当前版本」一致：`account:0.0.3`、`agent-worker:0.0.5`、`agent-worker-migration:0.0.1`、`message:0.0.6`、`tools:0.0.2`；
 - `kubectl kustomize namespaces/development` 为 `postgres:18.7-trixie`、`valkey/valkey:9-trixie`，`kubectl kustomize namespaces/cloudflare` 为 `cloudflare/cloudflared:2026.11.2`，均与文档一致；
 - 按表格首列统计 `SECRETS.md` 的键行：`faary/secrets` 29、`cloudflare/secrets` 1、`development/secrets` 2；
 - 两个新文档与改动过的 README / PROJECT_STRUCTURE / note 的相对链接检查通过（指向文件均存在）；
