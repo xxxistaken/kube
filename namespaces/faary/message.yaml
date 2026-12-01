@@ -37,7 +37,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.3
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.4
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -62,7 +62,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.3
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -96,11 +96,11 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryAccount
-            # account 的 Service 名 + 显式端口，只在 faary 命名空间内解析。
+            # account 的 Headless Service，配合客户端 dns:/// + round_robin 支持多副本负载均衡。
             - name: ACCOUNT_STUB_ENABLED
               value: "false"
             - name: ACCOUNT_GRPC_ADDR
-              value: account:50050
+              value: dns:///account-headless:50050
             # 网站对外地址（production 必填），用品牌正式域名。
             - name: WEBSITE_URL
               value: https://faary.ai
