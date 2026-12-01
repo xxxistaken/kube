@@ -41,8 +41,8 @@ Status: implemented
 
 - 多一个命名空间单元：1 个 Deployment + 1 个 Service，无 PVC；资源占用为 100m CPU request、64Mi 内存上限。
 - `valkey.facilities.svc.cluster.local:6379` **没有认证**，任何能访问该命名空间的 Pod 都能读写；只放临时调试数据，不要放凭据或用户真实数据。
-- 数据不持久化：Pod 重建、滚动更新或节点漂移后数据清空；需要保留的数据不要放这里。
-- 消费方在别的命名空间，应用侧要用 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；在 `facilities` 里可简写 `valkey:6379`。2026-12-01 起 `faary` 的 `agent-worker-activities` 已用固定值 `FACILITIES_REDIS_HOST=valkey.facilities` 访问（短名经 Pod 的 `svc.cluster.local` 搜索域解析，见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）；`facilities` 单元本身没有为此改动。
+- 数据不持久化：Pod 重建、滚动更新或节点漂移后数据清空；需要保留的数据不要放这里。2026-12-01 起它同时承载 `faary` 的 `agent-worker-dispatcher` 的 system prompt 动态配置，重建后要重新写入（见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）。
+- 消费方在别的命名空间，应用侧要用 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；在 `facilities` 里可简写 `valkey:6379`。2026-12-01 起 `faary` 的 `agent-worker-activities` 与 `agent-worker-dispatcher` 都已用固定值 `FACILITIES_REDIS_HOST=valkey.facilities` 访问（dispatcher 在 `agent-worker:0.0.6` 起用它读 system prompt 的动态配置；短名经 Pod 的 `svc.cluster.local` 搜索域解析，见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）；`facilities` 单元本身没有为此改动。
 - `--maxmemory 48mb` 与容器 64Mi 上限绑定：调整内存限制时要一起调整；写满后写入返回 OOM 错误，需要 `FLUSHALL` 或改配置。
 - 非 `development` 单元：agent / CI 不自动 apply，运维需要人工执行。集群里还没有 `facilities` 命名空间时，要先 `kubectl create namespace facilities`——`apply.sh` 的 server dry-run 预演不落盘，命名空间内对象会因 `namespaces "facilities" not found` 失败（真实 apply 会按渲染顺序先创建 Namespace，但预演在它之前运行）。`--list-prune` 只报告 Namespace / Service / Deployment。
 

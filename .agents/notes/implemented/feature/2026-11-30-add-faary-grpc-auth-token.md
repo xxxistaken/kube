@@ -29,7 +29,7 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 | 镜像 | 旧 | 新 | 影响的清单 |
 | --- | --- | --- | --- |
 | `account` | `0.0.1` | `0.0.2` | `account.yaml` 的主容器与同镜像的 `migrate` init 容器 |
-| `agent-worker` | `0.0.1` | `0.0.2` | 四个 Deployment（activities / dispatcher / sub-task-demo / bridge）；2026-12-01 已升到 `0.0.5`，见 [worker note](2026-11-30-add-faary-agent-worker-deployments.md) |
+| `agent-worker` | `0.0.1` | `0.0.2` | 四个 Deployment（activities / dispatcher / sub-task-demo / bridge）；2026-12-01 已升到 `0.0.6`，见 [worker note](2026-11-30-add-faary-agent-worker-deployments.md) |
 
 `message` / `tools` 仍是 `0.0.1`，`agent-worker-migration` 仍是 `0.0.1`：用户只要求升这两个镜像，其余本次不动。init 迁移容器与主容器同镜像（见 account / message / tools note），所以 account 的两处一起改成 `0.0.2`，避免同一 Pod 里跑两个 tag。
 
@@ -58,8 +58,8 @@ Secret `secrets`（集群侧维护，不由本仓库创建）新增 3 个键，�
 - 三个服务现在能通过 `GRPC_AUTH_TOKEN` 这一项配置校验；`message` 服务端的校验与 activities / bridge 的客户端 token 来自同一个 Secret 键，轮换时改一处、重启五个 Deployment（`account` / `message` / `tools` / `agent-worker-activities` / `agent-bridge`）即可。
 - `grpcTokenFaary*` 是新的凭据面：能读 Secret 或 `kubectl exec` 进这些 Pod 的人就能拿到并调用对应服务的 gRPC。键值不入库，本仓库只记录键名。
 - 环境变量不热更新：改 Secret 后必须重启上述工作负载，否则旧 Pod 继续用旧 token（轮换期间会有一段时间校验失败）。
-- `account:0.0.3` / `agent-worker:0.0.5` 仍是可变 tag：重新 push 同名 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或改 tag。
-- 本仓库无法确认 0.0.3 / 0.0.5 镜像里是否真的按这些变量名读取 token（也确认不了是否已 push 到 ECR）；首次应用后要看主容器日志与 worker 到 `message:50050` 的调用结果。
+- `account:0.0.3` / `agent-worker:0.0.6` 仍是可变 tag：重新 push 同名 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>` 或改 tag。
+- 本仓库无法确认 0.0.3 / 0.0.6 镜像里是否真的按这些变量名读取 token（也确认不了是否已 push 到 ECR）；首次应用后要看主容器日志与 worker 到 `message:50050` 的调用结果。
 - `account` 的 production 必填变量已补齐（`GRPC_AUTH_TOKEN` 与 `CODE_HASH_KEY`），但它还没有 production SMS adapter，预计仍起不来；`message` 的 production 必填变量也已补齐，`WEBSITE_URL` 已于 2026-12-01 从占位域名改为 `https://faary.ai`。`message` 到 `account` 的调用现在两端 token 同一个键，轮换只改一处。
 - 仍未 apply：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只由人执行 `./namespaces/faary/apply.sh`。
 
