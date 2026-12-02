@@ -27,6 +27,9 @@ apply，不删除任何对象。
 选项:
   -y, --yes       不做确认，直接应用（脚本 / CI 用）
       --dry-run   只做 server dry-run 预演，不修改任何对象
+      --context <name>
+                  指定 kubectl context；预演、apply 与 --list-prune 的集群
+                  访问都用它。默认用 kubectl 当前 context
       --list-prune
                   只列出「不在本次渲染结果里、但集群里仍带 managed-by=<ns>
                   标签」的对象（类型限于脚本里的 prune_allowlist），不应用、
@@ -36,6 +39,7 @@ apply，不删除任何对象。
 示例:
   ./namespaces/faary/apply.sh
   ./namespaces/faary/apply.sh --dry-run
+  ./namespaces/faary/apply.sh --context orbstack --dry-run
   ./namespaces/faary/apply.sh --list-prune
   ./namespaces/faary/apply.sh --yes -- --force-conflicts
 EOF
@@ -44,6 +48,17 @@ EOF
 die() {
   printf '%s: %s\n' "${0##*/}" "$*" >&2
   exit 1
+}
+
+# 访问集群的 kubectl 统一走这里：--list-prune 的 get 与 apply 必须落在同一个
+# context 上，否则会从 A 集群读候选、往 B 集群写配置。kustomize 渲染是纯本地
+# 操作，不经过这个函数。
+kubectl_cluster() {
+  if [ -n "$kube_context" ]; then
+    kubectl --context "$kube_context" "$@"
+  else
+    kubectl "$@"
+  fi
 }
 
 # 列出回收候选：带 managed-by 标签、类型在 prune_allowlist 内、但不在本次
@@ -67,7 +82,7 @@ list_prune_candidates() {
     kind_list="${kind_list:+$kind_list,}$kind"
   done
   # 多个类型必须用逗号合成一个参数；分开传会被 kubectl 当成“类型 + 名字”。
-  kubectl get "$kind_list" -n "$ns" -l "$selector" -o name >"$list_prune_tmpdir/existing"
+  kubectl_cluster get "$kind_list" -n "$ns" -l "$selector" -o name >"$list_prune_tmpdir/existing"
 
   LC_ALL=C sort -u "$list_prune_tmpdir/rendered" -o "$list_prune_tmpdir/rendered"
   LC_ALL=C sort -u "$list_prune_tmpdir/existing" -o "$list_prune_tmpdir/existing"
@@ -81,13 +96,15 @@ list_prune_candidates() {
   fi
   sed 's/^/  /' "$list_prune_tmpdir/candidates"
   printf '\n以上对象本脚本不会删除。确认不再需要后手工删除，例如：\n'
-  printf '  kubectl -n %s delete <上面列出的对象>\n' "$ns"
+  printf '  kubectl%s -n %s delete <上面列出的对象>\n' \
+    "${kube_context:+ --context $kube_context}" "$ns"
   printf '（Namespace 是集群级对象，删除时去掉 -n。）\n'
 }
 
 assume_yes=false
 preview_only=false
 list_prune=false
+kube_context="" # --context 的值；空 = 用 kubectl 当前 context
 extra=()
 
 while [ $# -gt 0 ]; do
@@ -102,6 +119,24 @@ while [ $# -gt 0 ]; do
       ;;
     --dry-run)
       preview_only=true
+      shift
+      ;;
+    --context)
+      if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+        printf '%s: --context 需要一个 context 名\n' "${0##*/}" >&2
+        usage >&2
+        exit 2
+      fi
+      kube_context=$2
+      shift 2
+      ;;
+    --context=*)
+      kube_context=${1#*=}
+      if [ -z "$kube_context" ]; then
+        printf '%s: --context 需要一个 context 名\n' "${0##*/}" >&2
+        usage >&2
+        exit 2
+      fi
       shift
       ;;
     --list-prune)
@@ -157,10 +192,18 @@ prune_allowlist=(
   apps/v1/Deployment
 )
 
-context=$(kubectl config current-context 2>/dev/null || true)
 printf '命名空间:   %s\n' "$ns"
 printf '目录:       %s\n' "$unit_dir"
-printf '集群上下文: %s\n' "${context:-<未设置，由 kubectl 默认规则决定>}"
+if [ -n "$kube_context" ]; then
+  # 只做客户端校验：名字写错时在预演之前失败，而不是让 --list-prune 和
+  # apply 各自报错；get-contexts 只读 kubeconfig，不连集群。
+  kubectl config get-contexts "$kube_context" -o name >/dev/null 2>&1 ||
+    die "kubectl 里没有 context: $kube_context（用 kubectl config get-contexts 查看可用的 context）"
+  printf '集群上下文: %s（--context 指定）\n' "$kube_context"
+else
+  current_context=$(kubectl config current-context 2>/dev/null || true)
+  printf '集群上下文: %s\n' "${current_context:-<未设置，由 kubectl 默认规则决定>}"
+fi
 printf '提示:       本单元属于线上环境，只能由人确认后应用（非 development 不自动 apply）。\n'
 
 selector="managed-by=$ns"
@@ -179,14 +222,18 @@ if [ ${#extra[@]} -gt 0 ]; then
       --prune|--prune=*|--prune-allowlist|--prune-allowlist=*)
         die "本脚本不再执行 --prune；要看回收候选请用 --list-prune"
         ;;
+      --context|--context=*)
+        die "--context 是脚本自己的选项，请写在 -- 之前：--context <name>"
+        ;;
     esac
   done
   kubectl_args+=("${extra[@]}")
 fi
 
 printf '\n== 预演 (server dry-run) ==\n'
-printf 'kubectl apply -k %s -n %s --dry-run=server\n\n' "$unit_dir" "$ns"
-kubectl "${kubectl_args[@]}" --dry-run=server
+printf 'kubectl apply -k %s -n %s%s --dry-run=server\n\n' \
+  "$unit_dir" "$ns" "${kube_context:+ --context $kube_context}"
+kubectl_cluster "${kubectl_args[@]}" --dry-run=server
 
 if [ "$preview_only" = true ]; then
   printf '\n仅预演，未修改任何对象。\n'
@@ -209,4 +256,4 @@ if [ "$assume_yes" != true ]; then
 fi
 
 printf '\n== 应用 ==\n'
-kubectl "${kubectl_args[@]}"
+kubectl_cluster "${kubectl_args[@]}"

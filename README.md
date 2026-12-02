@@ -216,11 +216,14 @@ Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents
 ```bash
 ./namespaces/faary/apply.sh                # server dry-run 预演 → 确认 → apply
 ./namespaces/faary/apply.sh --dry-run      # 只预演
+./namespaces/faary/apply.sh --context <name> --dry-run  # 指定 kubectl context 后只预演
 ./namespaces/faary/apply.sh --list-prune   # 只列出“配置里已没有”的对象，不修改
 ./namespaces/faary/apply.sh --yes          # 跳过确认（脚本 / CI 用）
 ```
 
-命名空间名由脚本所在目录决定，不需要参数，也没有 `-n` 覆盖入口。执行前它会校验 `kustomization.yaml` 的 `managed-by` 值等于目录名，再以 `-n <ns>` 应用：否则单元里的工作负载会落到 kubectl 的默认命名空间，`--list-prune` 也会在错误的命名空间里列举对象。`--` 之后的参数原样透传给 `kubectl apply`，但 `--prune` / `--prune-allowlist` 会被拒绝。
+命名空间名由脚本所在目录决定，没有 `-n` 覆盖入口。执行前它会校验 `kustomization.yaml` 的 `managed-by` 值等于目录名，再以 `-n <ns>` 应用：否则单元里的工作负载会落到 kubectl 的默认命名空间，`--list-prune` 也会在错误的命名空间里列举对象。`--` 之后的参数原样透传给 `kubectl apply`，但 `--prune` / `--prune-allowlist` 会被拒绝。
+
+`--context <name>` 指定本次调用使用哪个 kubectl context，默认沿用 kubectl 的当前 context。它同时作用于 server dry-run、apply 与 `--list-prune` 的集群读取——三者必须落在同一个集群上；名字不存在时脚本在预演前用 `kubectl config get-contexts`（只读 kubeconfig）报错退出。`--` 之后透传 `--context` 会被拒绝，要写在 `--` 之前。
 
 `--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
 
