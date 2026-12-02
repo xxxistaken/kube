@@ -10,7 +10,7 @@
 
 | 单元 | 工作负载 / 位置 | 容器 | 镜像 | 当前 tag | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.7` | 四份清单同一镜像、不同 `command` 入口 |
+| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.8` | 四份清单同一镜像、不同 `command` 入口 |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.1` | golang-migrate v4.20.1，全仓库只此一处 |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.3` | 两处是同一镜像，必须一起改 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.6` | 两处是同一镜像，必须一起改 |
@@ -60,7 +60,7 @@
 | 2026-12-01 | `faary` | `faary/message` | `0.0.5` | `0.0.6` | 未记录（提交信息只写 `message 升级到0.0.6`） | `f5a2f91` |
 | 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.5` | `0.0.6` | 用作 facilities 动态配置 `agent-worker-dispatcher` 的 system prompt：facilities 地址仍只在 `agent-worker-activities` 的 `FACILITIES_REDIS_HOST`，dispatcher 本身不注入；四个 Deployment 同一镜像，一起升 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
 | 2026-12-02 | `facilities` | `facilities/site` | — | `0.0.4` | 新增内部运维站点（vinext / Next.js 前端，nonroot、容器监听 3000；单副本 + Service:3000 + 只放行 cloudflare 入站的 NetworkPolicy），当前只提供 Valkey 可编辑键的读写界面 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
-| 2026-12-02 | `faary` | `faary/agent-worker` | `0.0.6` | `0.0.7` | 支持 `conversation_id` 与 `related_inbound_message_id`：`dispatcher` 的最终回复与工具消息把回复路由到用户最近使用的会话、并带上对应入站消息 id，`bridge` 把 `AgentDispatch` / `ChatMessage` 的 `conversation_id` 投给 dispatcher；无新增环境变量、`agent_worker` schema 不变，四个 Deployment 同一镜像，一起升 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
+| 2026-12-02 | `faary` | `faary/agent-worker` | `0.0.7` | `0.0.8` | 外部工具确认改为零信任执行：写工具返回 `wait_confirmation` 时，运行时把挑战与 canonical 参数冻结进 session state（`custom.pending_tool_confirmations`），模型只拿 `pending_id` / 摘要 / 过期时间；用户确认后由内置控制工具用当前入站消息 id 执行，`confirmation_id` 与 `confirmed_by_message_id` 不再经过模型。无新增环境变量、`agent_worker` schema 不变，四个 Deployment 同一镜像，一起升；`dispatcher` 与 `activities` 必须同版本 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
 
 ## 记录规则
 
