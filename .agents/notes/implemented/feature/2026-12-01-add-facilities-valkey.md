@@ -21,9 +21,11 @@ Status: implemented
   - **`--maxmemory 48mb` + 默认 `noeviction`**：数据面留在容器 64Mi 上限之下，写满时写入返回 OOM 错误，而不是把整个容器 OOMKill。
   - **探针**：`valkey-cli -h 127.0.0.1 ping` 等于 `PONG`；没有密码，不需要 `-a`。
 - `valkey-service.yaml`：ClusterIP `valkey:6379`；从 `faary` 访问用 `valkey.facilities.svc.cluster.local:6379`。
-- `apply.sh`：从 `cloudflare` 的脚本复制，命名空间名仍由目录名推出；`prune_allowlist` 为 `core/v1/Namespace`、`core/v1/Service`、`apps/v1/Deployment`；运行提示与注释改为“`facilities` 不是 `development` 单元，不自动 apply”。
+- `apply.sh`：从 `cloudflare` 的脚本复制，命名空间名仍由目录名推出；`prune_allowlist` 为 `core/v1/Namespace`、`core/v1/Service`、`apps/v1/Deployment`（2026-12-02 起加 `networking.k8s.io/v1/NetworkPolicy`）；运行提示与注释改为“`facilities` 不是 `development` 单元，不自动 apply”。
 
 **应用边界**：`facilities` 不是 `development` 单元，按[非 development 不自动 apply 的规则](../process/2026-11-29-no-auto-apply-non-development.md)只由人确认后执行；本变更只交付配置与只读校验，没有在集群创建任何对象。规则按单元名判定，而不是按依赖是否自包含判定——即使 `facilities` 的依赖全在单元内，它也不属于 `development`。
+
+**后续增补（2026-12-02）**：同目录新增内部运维站点 `site`（Deployment + Service:3000 + 只放行 `cloudflare` 的 NetworkPolicy），是独立决策，见 [site note](2026-12-02-add-facilities-site.md)；本 note 只记录 Valkey 本身。
 
 ## Alternatives considered
 
@@ -39,12 +41,12 @@ Status: implemented
 
 ## Consequences
 
-- 多一个命名空间单元：1 个 Deployment + 1 个 Service，无 PVC；资源占用为 100m CPU request、64Mi 内存上限。
+- 多一个命名空间单元：2026-12-02 起为 2 个 Deployment（`valkey`、`site`）+ 2 个 Service + 1 个 NetworkPolicy，均无 PVC；Valkey 的资源占用为 100m CPU request、64Mi 内存上限，站点见 [site note](2026-12-02-add-facilities-site.md)。
 - `valkey.facilities.svc.cluster.local:6379` **没有认证**，任何能访问该命名空间的 Pod 都能读写；只放临时调试数据与配置，不要放凭据或用户真实数据。
 - 数据不持久化：Pod 重建、滚动更新或节点漂移后数据清空；需要保留的数据不要放这里。2026-12-01 起它同时承载 `faary` 的 `agent-worker-dispatcher` 的 system prompt 动态配置，重建后要重新写入（见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）。
 - 消费方在别的命名空间，应用侧要用 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；在 `facilities` 里可简写 `valkey:6379`。2026-12-01 起 `faary` 的 `agent-worker-activities` 用固定值 `FACILITIES_REDIS_HOST=valkey.facilities` 访问（短名经 Pod 的 `svc.cluster.local` 搜索域解析，见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）；`agent-worker:0.0.6` 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，但地址同样只注入 activities；`facilities` 单元本身没有为此改动。
 - `--maxmemory 48mb` 与容器 64Mi 上限绑定：调整内存限制时要一起调整；写满后写入返回 OOM 错误，需要 `FLUSHALL` 或改配置。
-- 非 `development` 单元：agent / CI 不自动 apply，运维需要人工执行。集群里还没有 `facilities` 命名空间时，要先 `kubectl create namespace facilities`——`apply.sh` 的 server dry-run 预演不落盘，命名空间内对象会因 `namespaces "facilities" not found` 失败（真实 apply 会按渲染顺序先创建 Namespace，但预演在它之前运行）。`--list-prune` 只报告 Namespace / Service / Deployment。
+- 非 `development` 单元：agent / CI 不自动 apply，运维需要人工执行。集群里还没有 `facilities` 命名空间时，要先 `kubectl create namespace facilities`——`apply.sh` 的 server dry-run 预演不落盘，命名空间内对象会因 `namespaces "facilities" not found` 失败（真实 apply 会按渲染顺序先创建 Namespace，但预演在它之前运行）。`--list-prune` 报告 Namespace / Service / Deployment / NetworkPolicy。
 
 ## Verification
 

@@ -1,0 +1,19 @@
+# site:3000 → site Pod 的 3000，供 cloudflare 命名空间里的 cloudflared 转发；
+# 本机排障用 kubectl -n facilities port-forward svc/site 8080:3000。
+apiVersion: v1
+kind: Service
+metadata:
+  name: site
+  labels:
+    app.kubernetes.io/name: site
+    app.kubernetes.io/part-of: facilities
+    app.kubernetes.io/component: web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: site
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      protocol: TCP

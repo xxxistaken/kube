@@ -1,0 +1,72 @@
+# Agent Note: 新增 facilities 内部运维站点 site
+
+Status: implemented
+
+## Problem
+
+`facilities` 里的 Valkey 目前承载 `faary` 的 `agent-worker-dispatcher` 的 system prompt（键 `override:dispatcher-instructions`），后续还可能放更多可调整的配置。改这些值只能手工 `kubectl exec` 进 Pod 跑 `redis-cli`，或者端口转发后本地连：容易写错键、看不到当前值、也没法交给不熟悉 kubectl 的内部开发人员。
+
+需要一个只在内部使用的小站点：浏览器里列出可编辑的键、预览当前值、编辑并保存。站点是 vinext（Vite 上的 Next.js RSC）应用，已构建为镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/facilities/site:0.0.4`；镜像入口是 distroless node 的 `server.js`，以 nonroot 运行，监听非特权端口 3000（`PORT=3000`）。本次只把这个站点部署进 `facilities`，并让 `cloudflare` 命名空间里的 cloudflared 能访问它。站点后续会增加监控、发布、日志等模块，所以资源按“一个站点 + 可扩展模块”来组织，而不是为单个 Redis 编辑器单独造一个工作负载。
+
+## Decision
+
+在 `namespaces/facilities/` 增加三个对象，并接入现有 Kustomization：
+
+- `site-deployment.yaml`：单副本 Deployment `site`，镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/facilities/site:0.0.4`（tag 见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)），`imagePullPolicy: IfNotPresent`。
+  - 容器端口 `http` = `3000`：镜像默认 `PORT=3000`，清单里再显式写一次 `PORT=3000`，让 Service 的 `targetPort` 有明确契约。
+  - 唯一的环境变量是 `REDIS_URL=redis://valkey:6379`（用户给定）。站点与 Valkey 同命名空间，用短名即可；facilities 的 Valkey 无密码，所以 URL 里没有认证段。地址只在这一处，改地址不影响其它对象。
+  - `requests` `cpu: 100m` / `memory: 128Mi`，`limits` `memory: 512Mi`（CPU 不设 limit，与其它单元一致）。Node SSR 的常驻内存比 Go 服务高，256Mi 容易在 SSR 峰值时 OOMKill，故放宽到 512Mi。
+  - 探针都用 `tcpSocket: http`：vinext 的 standalone server 没有专门的健康端点，TCP 探针只确认端口已监听，避免每 10 秒触发一次首页 SSR 渲染与日志噪声；`initialDelaySeconds` 分别 3 / 10 秒。
+  - `automountServiceAccountToken: false`：站点不访问 Kubernetes API。
+  - 安全上下文：Pod 级 `runAsNonRoot: true` + `seccompProfile: RuntimeDefault`，容器级 `allowPrivilegeEscalation: false` + `capabilities.drop: [ALL]`。镜像本身以 nonroot 运行，3000 是非特权端口，所以不需要 `NET_BIND_SERVICE`；`runAsNonRoot: true` 同时是护栏——镜像若被换回 root 构建，Pod 会直接起不来而不是悄悄以 root 运行。`readOnlyRootFilesystem` 暂不设：还没确认 vinext 运行期是否写缓存。
+- `site-service.yaml`：ClusterIP Service `site:3000`（`targetPort: http`，与容器端口同号，没有端口映射），集群内地址 `site.facilities.svc.cluster.local:3000`。
+- `site-networkpolicy.yaml`：`site-allow-cloudflared` 选中 `app.kubernetes.io/name: site` 的 Pod，只放行 `cloudflare` 命名空间到 TCP 3000 的入站。NetworkPolicy 的 `ports` 匹配转发到 Pod 之后的目标端口，Service 与容器同号（都是 3000），所以这里写 3000。NetworkPolicy 是“选中即隔离”，选中后除 cloudflare 外的入站都被拒绝；站点不需要同命名空间或其它单元直接访问。kubelet 探针与 `kubectl port-forward` 属于节点发起的流量，按语义始终允许。标签用 Kubernetes 1.21+ 自动打的 `kubernetes.io/metadata.name: cloudflare`。
+- `kustomization.yaml` 按既有风格显式列出三个新文件；`apply.sh` 的 `prune_allowlist` 补 `networking.k8s.io/v1/NetworkPolicy`，让 `--list-prune` 能报告被删除的策略。
+
+**Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
+
+**入口**：集群侧只负责让 cloudflared 能访问 `site:3000`。Cloudflare 侧（Zero Trust → Networks → Tunnels → 同一个 tunnel 的 Public Hostname）需要人手工加一条 `HTTP http://site.facilities.svc.cluster.local:3000` 并配置 Cloudflare Access；tunnel 是 remotely-managed 的，路由不在本仓库。站点自身没有登录，又能改写 Valkey，因此在 Access 配好之前不要把它接到公网 hostname 上。
+
+**应用边界**：`facilities` 不是 `development` 单元，按[非 development 不自动 apply](../process/2026-11-29-no-auto-apply-non-development.md)只由人确认后执行；本变更只交付配置与只读校验，没有在集群创建或修改任何对象。
+
+## Alternatives considered
+
+- **保留 Service `80` → `targetPort: 3000`**——对外仍是 80，Cloudflare 侧入口更“常规”；但镜像监听 3000，Cloudflare 路由还没配置、没有兼容包袱，同号少一层映射，NetworkPolicy 也不用解释“Service 80 / Pod 3000”的差异；落选。
+- **用 pod sysctl `net.ipv4.ip_unprivileged_port_start=0` 以 nonroot 绑 80**——能保留 80，但多引入一个 kubelet 允许的 sysctl 与运行用户约束；镜像本身以 nonroot 监听 3000，没有理由再绕；落选。
+- **放进 `faary` 命名空间**——省一份 Service/NetworkPolicy 配置，但站点是调试工具，与业务负载共享回收边界；`faary` 的 `services-networkpolicy.yaml` 还要为它改 podSelector，误伤面更大；落选。
+- **用 Ingress / LoadBalancer / NodePort 暴露**——集群没有 Ingress Controller，入口约定是 Cloudflare Tunnel + Access；LoadBalancer 会开公网入口并绕过 Access；落选。
+- **同时放行 `facilities` 命名空间到 3000**——站点不需要被同单元访问，Valkey 也不会反向调站点；只放行 cloudflare 才能让“选中即隔离”真正收紧到唯一入口；落选。
+- **2 副本 + PodDisruptionBudget**——这是内部工具，停机可接受；单副本省资源，也避免多副本时编辑界面的并发问题被放大；落选。
+- **在应用里加登录**——应用当前没有 auth；入口由 Cloudflare Access 统一挡住更省事，且与 Temporal UI 的既有模式一致；应用内 auth 需要另立决策；落选。
+- **用 HTTP `GET /` 做探针**——能同时验证 SSR 链路，但每 10 秒触发一次渲染、放大日志；站点无健康端点，TCP 探针已能覆盖“进程起来并监听”这一层；落选（后续应用加了 `/healthz` 可再改）。
+- **给 Deployment 加 initContainer 等 Valkey 就绪**——站点启动不依赖 Valkey（编辑器请求时才连），等下去只会拖慢启动；落选。
+
+## Consequences
+
+- `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
+- 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
+- 站点能改写 `override:dispatcher-instructions`，而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
+- 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
+- 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
+- `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
+- 镜像 tag 为 `0.0.4`，没有用过更早的版本。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
+- 后续模块（监控、发布、日志）应扩展现有 `site` Deployment/Service，而不是再建一个同名站点；新模块若需要新的后端地址，继续加环境变量。
+
+## Verification
+
+2026-12-02 在 orbstack 集群（kubectl v1.32.3，内置 kustomize v5.5.0）做只读校验：
+
+- `kubectl kustomize namespaces/facilities` 渲染出 6 个对象（Namespace、2 个 Service、2 个 Deployment、1 个 NetworkPolicy）；新增对象都带 `managed-by: facilities`，`site` 的容器端口、`PORT` 与 NetworkPolicy 端口都是 3000，`runAsNonRoot: true` / `drop: [ALL]` 已进入渲染结果；
+- `kubectl apply --dry-run=client -k namespaces/facilities -n facilities` 通过：`service/site`、`deployment.apps/site`、`networkpolicy.networking.k8s.io/site-allow-cloudflared` 均 created (dry run)；
+- `kubectl apply -k namespaces/facilities -n facilities --dry-run=server` 通过：同样三个对象 created (server dry run)，现有 `valkey` 对象 unchanged；
+- 未创建或修改任何集群对象；`apply.sh` 只跑过只读的 `--list-prune` 与 `--dry-run`，没有执行真实 apply。
+
+镜像内部是否真的以 nonroot 运行无法在本仓库验证；`runAsNonRoot: true` 会在镜像仍为 root 时让 Pod 直接失败，属于快速失败的护栏。
+
+## Related
+
+- 镜像 tag：[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)
+- 单元说明：[`README.md`](../../../../README.md) 的「`facilities` 单元」与「`cloudflare` 单元」两节
+- Valkey 的引入决策：[valkey note](2026-12-01-add-facilities-valkey.md)
+- 应用边界：[非 development 不自动 apply](../process/2026-11-29-no-auto-apply-non-development.md)
+- Cloudflare Tunnel 的既有决策：[tunnel note](2026-11-29-add-cloudflare-tunnel.md)

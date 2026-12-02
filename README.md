@@ -12,7 +12,7 @@
 namespaces/<namespace>/    # 一个命名空间及其资源，如 Namespace、工作负载、Service、ResourceQuota
 ```
 
-`namespaces/faary/` 是业务主命名空间，名字取自品牌 `faary`：业务应用及其资源都归属这里。`namespaces/development/` 是给开发者本地环境用的便捷工程——承载本地开发/调试所需的共享依赖（当前为 PostgreSQL、Valkey 与 Temporal；Temporal 以 Helm release 管理，见下文），只在本机或本地集群应用，**不部署到任何生产环境**，也不属于业务负载。`namespaces/facilities/` 是开发期工具单元：一个无密码、无持久化的临时 Valkey，用来在调试时把数据快速塞进正在排查的服务；它不是 `development` 单元，按下面的应用边界同样不自动 apply。
+`namespaces/faary/` 是业务主命名空间，名字取自品牌 `faary`：业务应用及其资源都归属这里。`namespaces/development/` 是给开发者本地环境用的便捷工程——承载本地开发/调试所需的共享依赖（当前为 PostgreSQL、Valkey 与 Temporal；Temporal 以 Helm release 管理，见下文），只在本机或本地集群应用，**不部署到任何生产环境**，也不属于业务负载。`namespaces/facilities/` 是开发期工具单元：一个无密码、无持久化的临时 Valkey，用来在调试时把数据快速塞进正在排查的服务，外加一个给内部开发人员改 Valkey 配置的运维站点；它不是 `development` 单元，按下面的应用边界同样不自动 apply。
 
 ## 应用
 
@@ -156,7 +156,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
 - **`TOOLS_SERVICE=tools-headless:50050`**：2026-12-01 起随 `TOOLS_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 tools 服务端 `GRPC_AUTH_TOKEN` 同键）一起注入 `agent-worker-activities`，指向 tools 的 headless Service，形状与下面的 `MESSAGE_SERVICE` 一致。
 - **`MESSAGE_SERVICE=message-headless:50050`**：2026-12-01 起指向 message 的 headless Service（DNS 返回每个 Ready 的 message Pod，而不是 kube-proxy 的虚拟 IP），仍是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。要让请求真的摊到多个 message Pod，应用侧还要配 gRPC 的 `round_robin`（默认 `pick_first` 仍只连一个 Pod）。
-- **`FACILITIES_REDIS_HOST=valkey.facilities`**（2026-12-01）：固定值，注入 `agent-worker-activities`，指向 [`facilities` 单元](namespaces/facilities/valkey-deployment.yaml)里 Valkey 的 ClusterIP Service（0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，但地址只在这一处，dispatcher 不注入）。这是唯一一处跨命名空间的地址：写成「Service.命名空间」，靠 Pod 里 `svc.cluster.local` 这个 DNS 搜索域解析成 `valkey.facilities.svc.cluster.local`（端口 6379）。清单里只有 host，端口由应用侧决定；该实例**无密码**（所以没有配套的密码变量）、**无持久化**，别放业务数据或凭据，重建后数据清空、需要重新写入。连通性上不需要改 NetworkPolicy：`faary` 的现有策略只限制入站，`facilities` 没有任何策略。`facilities` 不是 `development` 单元，由人单独 apply，`faary` 的 apply 不会创建它。
+- **`FACILITIES_REDIS_HOST=valkey.facilities`**（2026-12-01）：固定值，注入 `agent-worker-activities`，指向 [`facilities` 单元](namespaces/facilities/valkey-deployment.yaml)里 Valkey 的 ClusterIP Service（0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，但地址只在这一处，dispatcher 不注入）。这是唯一一处跨命名空间的地址：写成「Service.命名空间」，靠 Pod 里 `svc.cluster.local` 这个 DNS 搜索域解析成 `valkey.facilities.svc.cluster.local`（端口 6379）。清单里只有 host，端口由应用侧决定；该实例**无密码**（所以没有配套的密码变量）、**无持久化**，别放业务数据或凭据，重建后数据清空、需要重新写入。连通性上不需要改 NetworkPolicy：`faary` 的现有策略只限制入站，`facilities` 唯一的策略只选中 `site` 并放行 `cloudflare` → 3000，不涉及 Valkey。`facilities` 不是 `development` 单元，由人单独 apply，`faary` 的 apply 不会创建它。
 
 应用与排障（**线上单元，只由人确认后执行**）：
 
@@ -183,19 +183,23 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 
 - **Cloudflare 侧**（控制台，以后可换 Terraform）：Zero Trust → Networks → Tunnels 建 tunnel → Public Hostname `temporal.faary.ai` → `HTTP http://temporal-web.faary.svc.cluster.local:8080` → Access 建 Self-hosted 应用 + Allow 策略（2~5 个开发者邮箱）+ 登录方式启用 One-time PIN。
 - **访问链**：浏览器 → Cloudflare（Access 登录）→ cloudflared（出站隧道）→ ClusterIP。`temporal-web` 自身不配 auth、不开 `web.ingress`；`faary` 里的 [NetworkPolicy](namespaces/faary/temporal-web-networkpolicy.yaml) 只允许 `cloudflare` 命名空间访问 8080 端口。
+- **第二个入口（2026-12-02）**：`facilities` 的内部运维站点也经同一批 connector 转发，集群侧已由 [`site-networkpolicy.yaml`](namespaces/facilities/site-networkpolicy.yaml) 放行 `cloudflare` → `3000`，目标是 `site.facilities.svc.cluster.local:3000`（HTTP）。Cloudflare 侧的 Public Hostname 与 Access 仍需手工添加，加之前外部访问不到。
 - **代价/前提**：`faary.ai` 的 zone 必须已托管在 Cloudflare；节点要能出网（NAT Gateway，TCP/UDP 7844、TCP 443 回退）；流量在 Cloudflare 边缘解密，UI 里的 workflow history（含会话内容）会经过第三方；Cloudflare 故障时 UI 不可达。
 
 细节、验证记录与取舍见 [note](.agents/notes/implemented/feature/2026-11-29-add-cloudflare-tunnel.md)。
 
-### `facilities` 单元：开发期的临时 Valkey
+### `facilities` 单元：开发期的临时 Valkey 与内部运维站点
 
-`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`），只有一个 Valkey：单副本 Deployment `valkey` + ClusterIP Service `valkey:6379`。它不是给用户用的组件，而是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空。
+`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`）：单副本 Valkey（Deployment `valkey` + ClusterIP Service `valkey:6379`）是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空；2026-12-02 起同目录还有内部开发人员用的运维站点 `site`（Deployment + ClusterIP Service `site:3000`），当前只提供 Valkey 可编辑键的读写界面。
 
 - **为什么不用 `development` 的 Valkey**：那个实例是本地开发的共享依赖（PVC + AOF + 密码），调试却经常发生在线上集群，那里没有 `development` 单元；把调试数据写进共享实例也会污染它。
 - **镜像**：`valkey/valkey:9-trixie`（与 `development` 同 tag），tag 记录见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)。
 - **资源**：`requests` `cpu: 100m` / `memory: 64Mi`，`limits` `memory: 64Mi`（CPU 不设 limit）；`--maxmemory 48mb` 让数据面留在容器上限之下，写满时写入返回 OOM 错误，而不是把容器 OOMKill。
 - **无持久化、无密码**：不挂卷，关掉 RDB 与 AOF，Pod 重建即清空；任何能访问该命名空间的 Pod 都能读写，只放临时调试数据；2026-12-01 起它还承载 `agent-worker-dispatcher` 的 system prompt 动态配置，因此不能当持久配置存储，每次重建后要重新写入。
 - **访问**：集群内 `valkey.facilities.svc.cluster.local:6379`（在 `facilities` 里可简写 `valkey:6379`）；本机 `kubectl -n facilities port-forward svc/valkey 6379:6379`。消费方在别的命名空间时要写成 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；当前消费方是 `faary` 的 `agent-worker-activities`（`FACILITIES_REDIS_HOST=valkey.facilities`，见上文 worker 一节）；0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，但地址同样只注入 activities。
+- **`site`（内部运维站点）**：单副本 Deployment `site` + ClusterIP Service `site:3000`，镜像 `facilities/site`（vinext 打包的 Next.js 站点，tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)），容器监听 `3000`，只注入 `REDIS_URL=redis://valkey:6379`（同命名空间短名；facilities 的 Valkey 无密码，URL 里没有认证段）；不需要 Secret、不挂卷。当前唯一功能是 Redis 配置编辑器，可编辑键的白名单在应用仓库里，当前只有 `override:dispatcher-instructions`（`faary` 的 dispatcher system prompt）；后续监控 / 发布 / 日志模块接进同一站点。
+- **站点入口**：只放行 `cloudflare` 命名空间的 cloudflared 访问 `3000`（[`site-networkpolicy.yaml`](namespaces/facilities/site-networkpolicy.yaml)），其它命名空间入站默认拒绝；对外要在 Cloudflare Tunnel 给同一个 tunnel 加一条 Public Hostname `HTTP http://site.facilities.svc.cluster.local:3000` 并配 Cloudflare Access（远端管理，不在本仓库）——站点本身没有登录，且能改写 Valkey。本机调试用 `kubectl -n facilities port-forward svc/site 8080:3000`。
+- **以 nonroot 运行**：镜像以 nonroot 运行，清单再加 `runAsNonRoot: true`、`allowPrivilegeEscalation: false` 与 `capabilities.drop: [ALL]`；`3000` 是非特权端口，不需要 `NET_BIND_SERVICE`。`readOnlyRootFilesystem` 暂不设——还没确认 vinext 运行期是否写缓存，需要时先验证再开。
 - **应用**：不属于 `development`，按下面的应用边界只由人确认后执行。首次需要先建命名空间——`apply.sh` 的 server dry-run 预演要求它已存在：
 
   ```bash
@@ -203,7 +207,7 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
   ./namespaces/facilities/apply.sh
   ```
 
-细节、取舍与只读校验记录见 [note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md)。
+Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md) 与 [site note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md)。
 
 ### 每个命名空间自带的 `apply.sh`
 
@@ -220,7 +224,7 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 
 `--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
 
-`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`，`facilities` 另有 `core/v1/Service`、`apps/v1/Deployment`）。漏列只会少报候选；新增资源类型时记得补一行。
+`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`，`facilities` 另有 `core/v1/Service`、`apps/v1/Deployment`、`networking.k8s.io/v1/NetworkPolicy`）。漏列只会少报候选；新增资源类型时记得补一行。
 
 ## 应用边界（非 `development` 不自动 apply）
 

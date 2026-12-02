@@ -24,8 +24,9 @@
 | `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.11.2` | Tunnel connector，2 副本 |
 | `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
+| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.4` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000，当前只提供 Valkey 可编辑键的读写界面 |
 
-> 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。
+> 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
 
 ## 更新历史
 
@@ -58,6 +59,7 @@
 | 2026-12-01 | `faary` | `faary/website` | `0.0.1` | `0.0.2` | 未记录（提交信息只写 bump，并列出去掉 `brain` 的 gRPC 环境变量） | `d03df30` |
 | 2026-12-01 | `faary` | `faary/message` | `0.0.5` | `0.0.6` | 未记录（提交信息只写 `message 升级到0.0.6`） | `f5a2f91` |
 | 2026-12-01 | `faary` | `faary/agent-worker` | `0.0.5` | `0.0.6` | 用作 facilities 动态配置 `agent-worker-dispatcher` 的 system prompt：facilities 地址仍只在 `agent-worker-activities` 的 `FACILITIES_REDIS_HOST`，dispatcher 本身不注入；四个 Deployment 同一镜像，一起升 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
+| 2026-12-02 | `facilities` | `facilities/site` | — | `0.0.4` | 新增内部运维站点（vinext / Next.js 前端，nonroot、容器监听 3000；单副本 + Service:3000 + 只放行 cloudflare 入站的 NetworkPolicy），当前只提供 Valkey 可编辑键的读写界面 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 | 2026-12-02 | `faary` | `faary/agent-worker` | `0.0.6` | `0.0.7` | 支持 `conversation_id` 与 `related_inbound_message_id`：`dispatcher` 的最终回复与工具消息把回复路由到用户最近使用的会话、并带上对应入站消息 id，`bridge` 把 `AgentDispatch` / `ChatMessage` 的 `conversation_id` 投给 dispatcher；无新增环境变量、`agent_worker` schema 不变，四个 Deployment 同一镜像，一起升 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
 
 ## 记录规则

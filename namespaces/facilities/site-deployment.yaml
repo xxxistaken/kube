@@ -1,0 +1,80 @@
+# site：内部开发人员用的运维站点（vinext 打包的 Next.js 前端，容器监听 3000）。
+# 当前只有一个功能：编辑 facilities 里 Valkey 的可编辑键（白名单在应用仓库
+# backend/redis_config_manipulate.ts，当前是 override:dispatcher-instructions），
+# 后续监控 / 发布 / 日志等模块按需接进同一个站点。
+#
+# 访问路径：浏览器 → Cloudflare（Public Hostname + Access）→ cloudflared
+# （cloudflare 命名空间）→ Service site:3000 → 本 Deployment。集群内只允许
+# cloudflare 访问 3000，见 site-networkpolicy.yaml。
+#
+# 镜像以 nonroot 运行，Dockerfile 里 PORT=3000；这里显式重复一次，作为
+# Service targetPort 的契约。3000 是非特权端口，所以可以正常 drop capabilities。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: site
+  labels:
+    app.kubernetes.io/name: site
+    app.kubernetes.io/part-of: facilities
+    app.kubernetes.io/component: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: site
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: site
+        app.kubernetes.io/part-of: facilities
+        app.kubernetes.io/component: web
+    spec:
+      # 站点不访问 Kubernetes API，不挂载 SA token。
+      automountServiceAccountToken: false
+      securityContext:
+        # 镜像本身以 nonroot 构建；这里再兜一层，镜像若被换回 root 会直接起不来。
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: site
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/facilities/site:0.0.4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            # 同命名空间的 Valkey，用短名即可；该实例无密码，URL 里没有认证段。
+            # 改地址只改这一处，Service 名仍是 valkey:6379。
+            - name: REDIS_URL
+              value: redis://valkey:6379
+            - name: PORT
+              value: "3000"
+          # vinext 的 standalone server 没有专门的 /healthz，用 TCP 探针确认端口
+          # 已监听，避免每 10 秒触发一次首页 SSR 渲染。
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
