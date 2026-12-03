@@ -190,14 +190,14 @@ kubectl -n faary logs deploy/agent-worker-activities -c activities
 
 ### `facilities` 单元：开发期的临时 Valkey 与内部运维站点
 
-`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`）：单副本 Valkey（Deployment `valkey` + ClusterIP Service `valkey:6379`）是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空；2026-12-02 起同目录还有内部开发人员用的运维站点 `site`（Deployment + ClusterIP Service `site:3000`），当前只提供 Valkey 可编辑键的读写界面。
+`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`）：单副本 Valkey（Deployment `valkey` + ClusterIP Service `valkey:6379`）是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空；2026-12-02 起同目录还有内部开发人员用的运维站点 `site`（Deployment + ClusterIP Service `site:3000`），提供 Valkey 可编辑键的读写界面（0.0.6 起白名单为 18 个键，并对登记了 schema 的键做格式校验）。
 
 - **为什么不用 `development` 的 Valkey**：那个实例是本地开发的共享依赖（PVC + AOF + 密码），调试却经常发生在线上集群，那里没有 `development` 单元；把调试数据写进共享实例也会污染它。
 - **镜像**：`valkey/valkey:9-trixie`（与 `development` 同 tag），tag 记录见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)。
 - **资源**：`requests` `cpu: 100m` / `memory: 64Mi`，`limits` `memory: 64Mi`（CPU 不设 limit）；`--maxmemory 48mb` 让数据面留在容器上限之下，写满时写入返回 OOM 错误，而不是把容器 OOMKill。
 - **无持久化、无密码**：不挂卷，关掉 RDB 与 AOF，Pod 重建即清空；任何能访问该命名空间的 Pod 都能读写，只放临时调试数据；2026-12-01 起它还承载 `agent-worker-dispatcher` 的 system prompt 动态配置，因此不能当持久配置存储，每次重建后要重新写入。
 - **访问**：集群内 `valkey.facilities.svc.cluster.local:6379`（在 `facilities` 里可简写 `valkey:6379`）；本机 `kubectl -n facilities port-forward svc/valkey 6379:6379`。消费方在别的命名空间时要写成 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；当前消费方是 `faary` 的 `agent-worker-activities`（`FACILITIES_REDIS_HOST=valkey.facilities`，见上文 worker 一节）；0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，但地址同样只注入 activities。
-- **`site`（内部运维站点）**：单副本 Deployment `site` + ClusterIP Service `site:3000`，镜像 `facilities/site`（vinext 打包的 Next.js 站点，tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)），容器监听 `3000`，只注入 `REDIS_URL=redis://valkey:6379`（同命名空间短名；facilities 的 Valkey 无密码，URL 里没有认证段）；不需要 Secret、不挂卷。当前唯一功能是 Redis 配置编辑器，可编辑键的白名单在应用仓库里，当前只有 `override:dispatcher-instructions`（`faary` 的 dispatcher system prompt）；后续监控 / 发布 / 日志模块接进同一站点。
+- **`site`（内部运维站点）**：单副本 Deployment `site` + ClusterIP Service `site:3000`，镜像 `facilities/site`（vinext 打包的 Next.js 站点，tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)），容器监听 `3000`，只注入 `REDIS_URL=redis://valkey:6379`（同命名空间短名；facilities 的 Valkey 无密码，URL 里没有认证段）；不需要 Secret、不挂卷。当前唯一功能是 Redis 配置编辑器：可编辑键的白名单在应用仓库里，0.0.6 起为 18 个键——`override:dispatcher-instructions`（`faary` 的 dispatcher system prompt）、8 组 skill 各自的 description / instructions 覆盖，以及 `config:developer-list`；登记了 zod schema 的键（当前是 `config:developer-list`，要求 JSON 整数数组）在保存前与写入前各校验一次，未登记 schema 的键仍按任意文本放行。后续监控 / 发布 / 日志模块接进同一站点。
 - **站点入口**：只放行 `cloudflare` 命名空间的 cloudflared 访问 `3000`（[`site-networkpolicy.yaml`](namespaces/facilities/site-networkpolicy.yaml)），其它命名空间入站默认拒绝；对外要在 Cloudflare Tunnel 给同一个 tunnel 加一条 Public Hostname `HTTP http://site.facilities.svc.cluster.local:3000` 并配 Cloudflare Access（远端管理，不在本仓库）——站点本身没有登录，且能改写 Valkey。本机调试用 `kubectl -n facilities port-forward svc/site 8080:3000`。
 - **以 nonroot 运行**：镜像以 nonroot 运行，清单再加 `runAsNonRoot: true`、`allowPrivilegeEscalation: false` 与 `capabilities.drop: [ALL]`；`3000` 是非特权端口，不需要 `NET_BIND_SERVICE`。`readOnlyRootFilesystem` 暂不设——还没确认 vinext 运行期是否写缓存，需要时先验证再开。
 - **应用**：不属于 `development`，按下面的应用边界只由人确认后执行。首次需要先建命名空间——`apply.sh` 的 server dry-run 预演要求它已存在：
