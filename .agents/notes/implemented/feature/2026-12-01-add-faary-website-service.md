@@ -26,7 +26,7 @@ Status: implemented
 
 ## Consequences
 
-- **前提依赖**：复用已有的 `secrets/grpcTokenFaaryAccount` 与 `secrets/grpcTokenFaaryMessage`；`brain` 尚未上线，当前不依赖 `grpcTokenFaaryBrain` 与 `brain-headless`。`brain` 上线时要在 `website.yaml` 补 `BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN`，并在 [`SECRETS.md`](../../../../SECRETS.md) 补登 `grpcTokenFaaryBrain` 与 `website` 这个消费方（该键当前不在 29 个已登记键里）。
+- **前提依赖**：复用已有的 `secrets/grpcTokenFaaryAccount` 与 `secrets/grpcTokenFaaryMessage`；`brain` 尚未上线，当前不依赖 `grpcTokenFaaryBrain` 与 `brain-headless`。`brain` 上线时要在 `website.yaml` 补 `BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN`，并在 [`SECRETS.md`](../../../../SECRETS.md) 补登 `grpcTokenFaaryBrain` 与 `website` 这个消费方（该键当前不在 30 个已登记键里）。
 - **文档落点**：镜像 tag 只记在 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)，Secret 键与消费方只记在 [`SECRETS.md`](../../../../SECRETS.md)（`ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`）；本 note 不重复这两类会持续变化的台账。
 - **没有 `/readyz`**：`website` 不连数据库，只配 `GET /healthz` 的 readiness / liveness——与 `account` / `message` / `tools` 的 `/readyz` 查库探针不同，不要照抄。
 - **网络策略只放行入站**：`website` 出站不受限，它要连 `account-headless` / `message-headless` 与 `tools:8000`；同命名空间规则里的 `50050` 端口对 `website` 没有意义（它只监听 8000），保留是为了与其它三个服务共用同一份策略。

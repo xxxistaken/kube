@@ -8,13 +8,13 @@ Secret 的值只存在于集群：仓库、文档、日志与 Issue 都不保存
 
 | 命名空间 | Secret | 键数 | 维护方（非本 repo） | 值的来源 |
 | --- | --- | --- | --- | --- |
-| `faary` | `secrets` | 29 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
+| `faary` | `secrets` | 30 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
 | `cloudflare` | `secrets` | 1 | 人，在集群侧写入 | Cloudflare Zero Trust 控制台生成 |
 | `development` | `secrets` | 2 | 人，在本地开发集群写入 | 本地开发自行决定 |
 
 三个 Secret 都不出现在 `kustomization.yaml` 里：`apply.sh` 不创建、不更新、不删除它们，它们也不在 `prune_allowlist` 里，`--list-prune` 不会报告它们。
 
-`faary` 的 29 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
+`faary` 的 30 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
 
 ## 通用约定
 
@@ -37,9 +37,9 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
   | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
 ```
 
-## `faary/secrets`（29 个键）
+## `faary/secrets`（30 个键）
 
-线上业务的全部凭据，分五组：数据库 6、模型接入 3、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 16。
+线上业务的全部凭据，分五组：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 16。
 
 ### 数据库（6）
 
@@ -57,16 +57,18 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 - `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；四个业务 URI 各自独立轮换。
 - 每个服务一个库、一个登录用户，三份迁移不再共用 `schema_migrations`。
 
-### 模型接入（3）
+### 模型接入（4）
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
-| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段） | 否（标识） | `agent-worker-dispatcher` → `AI_BASE` |
+| `aiClient` | 模型客户端类型，只接受 `openai` 或 `gemini`；决定 dispatcher 用哪个 chat client | 否（标识） | `agent-worker-dispatcher` → `AI_CLIENT` |
+| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段）；只在 `aiClient=openai` 时使用 | 否（标识） | `agent-worker-dispatcher` → `AI_BASE` |
 | `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` → `AI_KEY` |
 | `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` → `AI_MODEL` |
 
-- 三个键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
-- `aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
+- 四个键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
+- `aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让 dispatcher 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
+- `gemini` 只读 `aiKey` / `aiModel`，忽略 `aiBase`；切回 `openai` 时 `aiBase` 必须有效。`aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
 
 ### gRPC 认证（3）
 
@@ -168,11 +170,12 @@ env:
 | 2026-11-30 | `faary/secrets` | 新增 14 个第三方集成键，同日追加 `tiktokRedirectUri`、补登 `instagramAppId`，共 16 个 | 只登记键名，未做连通性校验 | `02c6bb6`、`5b6b45c` |
 | 2026-11-30 | `faary/secrets` | 新增 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools` | 服务间 gRPC 认证，按被调服务各一份 | `8e3c9dc` |
 | 2026-11-30 | `faary/secrets` | 新增 `faaryAccountCodeHashKey` | `account` 的验证码哈希密钥 | `95c1fd7` |
+| 2026-12-03 | `faary/secrets` | 新增 `aiClient` | dispatcher 按 `openai` / `gemini` 选择 chat client（注入 `AI_CLIENT`） | 见 [note](.agents/notes/implemented/feature/2026-12-03-enable-facilities-and-ai-client-for-dispatcher.md) |
 
 ## 轮换与排障
 
 - **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
 - **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；四个业务 URI 各自独立轮换。
 - **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
-- **确认键数**：`faary/secrets` 登记 29 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **确认键数**：`faary/secrets` 登记 30 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
 - **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。

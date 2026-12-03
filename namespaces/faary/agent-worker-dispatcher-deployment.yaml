@@ -6,9 +6,15 @@
 # 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
 # init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
 #
-# 前提：同命名空间存在 Secret `secrets`（本进程用键 aiBase / aiKey / aiModel），
-# 由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount `agent-worker`
-# 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+# 前提：同命名空间存在 Secret `secrets`（本进程用键 aiClient / aiBase / aiKey /
+# aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
+# `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+#
+# facilities 对接（0.0.9 起）：本进程注入 USE_FACILITIES=true 打开 facilities 覆盖
+# （dispatcher 指令、技能正文、developer 名单），但**不直连 Redis**——facilities 的
+# 读写是 activities 任务队列上的 activity，地址只在 agent-worker-activities 的
+# FACILITIES_REDIS_HOST。覆盖只对 developer 生效（USE_FACILITIES 为真且 uid 在
+# facilities config:developer-list 中），普通用户仍用镜像内置内容。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -40,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.8
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.9
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -55,7 +61,16 @@ spec:
             # （golang-migrate）不读这个变量。要改级别就改这四处。
             - name: LOG_LEVEL
               value: INFO
+            # 模型客户端类型：openai（默认）或 gemini，click 的 Choice 只接受这两个值。
+            # 值来自 Secret 键 aiClient；该键不存在时容器会停在
+            # CreateContainerConfigError，值非法时进程启动即退出。
+            - name: AI_CLIENT
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiClient
             # 模型接入信息，来自 Secret 的 aiBase / aiKey / aiModel 三个键。
+            # AI_BASE 只在 AI_CLIENT=openai 时使用，gemini 忽略它。
             - name: AI_BASE
               valueFrom:
                 secretKeyRef:
@@ -71,6 +86,13 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: aiModel
+            # 打开 facilities 覆盖（dispatcher 指令、技能正文、developer 名单）。
+            # 这个变量由 dispatcher worker 的 local activity read_env 读取，所以必须
+            # 注入本进程；facilities 的 Redis 地址在 activities，不在这里。
+            # 覆盖只对 developer 生效（还要求 facilities config:developer-list 命中
+            # uid），普通用户仍用镜像内置内容；facilities 不可达时按未配置回退。
+            - name: USE_FACILITIES
+              value: "true"
           resources:
             requests:
               cpu: 200m
