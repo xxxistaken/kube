@@ -27,6 +27,8 @@ Status: implemented
 
 **0.0.7 的应用侧变化**：白名单新增 `override:guest-instructions`（游客对话 system prompt），总数到 19 个。该键未登记 zod schema，按任意文本放行。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变。
 
+**0.0.8 的应用侧变化**：白名单新增 `override:dispatcher-think` 与 `override:guest-think`（dispatcher / 游客对话的思考深度），总数到 21 个。两键都登记了 zod schema：内容先按 JSON 解析，再校验为 `off` / `low` / `medium` / `high` / `max` 之一，所以保存时必须是 JSON 字符串（例如 `"high"`；不带引号的 `high` 会在 JSON 解析阶段失败）。同样只换 tag，清单不变。
+
 **Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
 
 **入口**：集群侧只负责让 cloudflared 能访问 `site:3000`。Cloudflare 侧（Zero Trust → Networks → Tunnels → 同一个 tunnel 的 Public Hostname）需要人手工加一条 `HTTP http://site.facilities.svc.cluster.local:3000` 并配置 Cloudflare Access；tunnel 是 remotely-managed 的，路由不在本仓库。站点自身没有登录，又能改写 Valkey，因此在 Access 配好之前不要把它接到公网 hostname 上。
@@ -49,11 +51,11 @@ Status: implemented
 
 - `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
 - 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
-- 站点能改写白名单里的 19 个键（dispatcher prompt、guest prompt、8 组 skill 覆盖、developer list），而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
+- 站点能改写白名单里的 21 个键（dispatcher prompt / think、guest prompt / think、8 组 skill 覆盖、developer list），而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
 - `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
-- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
+- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
 - 后续模块（监控、发布、日志）应扩展现有 `site` Deployment/Service，而不是再建一个同名站点；新模块若需要新的后端地址，继续加环境变量。
 
 ## Verification
@@ -70,6 +72,8 @@ Status: implemented
 2026-12-03 仅把 tag 从 `0.0.4` 换到 `0.0.6` 后重跑只读校验：`kubectl kustomize namespaces/facilities` 渲染出的 `site` 镜像为 `0.0.6`，`kubectl apply --dry-run=client/server` 通过；未创建或修改任何集群对象。
 
 2026-12-04 把 tag 从 `0.0.6` 换到 `0.0.7` 后重跑只读校验：`kubectl kustomize namespaces/facilities` 渲染出的 `site` 镜像为 `0.0.7`，`kubectl apply --dry-run=client/server` 通过（server dry-run 在 orbstack context 下，`site` 对象尚未部署所以显示 created；未创建或修改任何集群对象）。
+
+2026-12-04 同日把 tag 从 `0.0.7` 换到 `0.0.8` 后重跑只读校验：`kubectl kustomize namespaces/facilities` 渲染出的 `site` 镜像为 `0.0.8`，`kubectl apply --dry-run=client/server` 通过（server dry-run 在 orbstack context 下，`site` 对象仍未部署所以显示 created；未创建或修改任何集群对象）。
 
 ## Related
 

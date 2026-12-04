@@ -24,7 +24,7 @@
 | `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.11.2` | Tunnel connector，2 副本 |
 | `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
-| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.7` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.7 起白名单扩到 19 个键（新增游客对话 system prompt `override:guest-instructions`）并对登记了 schema 的键做格式校验 |
+| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.8` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.8 起白名单扩到 21 个键（新增 `override:dispatcher-think` / `override:guest-think` 思考深度覆盖，取值限定 `off` / `low` / `medium` / `high` / `max`）并对登记了 schema 的键做格式校验 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
 
@@ -66,6 +66,7 @@
 | 2026-12-04 | `facilities` | `facilities/site` | `0.0.6` | `0.0.7` | 可编辑键白名单新增 `override:guest-instructions`（游客对话 system prompt），总数到 19；该键未登记 zod schema，按任意文本放行 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 | 2026-12-04 | `faary` | `faary/agent-worker` | `0.0.9` | `0.0.10` | 支持 guest 类型消息：bridge 对 uid=0 的入站消息按 `identity_id` 路由到 `guest-{identity_id}` 与 `guest` 任务队列；新增 `agent-worker-guest` Deployment 承载 `GuestWorkflow`，activities 新增 `ACCOUNT_SERVICE` / `ACCOUNT_SERVICE_TOKEN`。五份清单同一镜像一起升，需与 migration 0.0.2 同轮发布 | 见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md) |
 | 2026-12-04 | `faary` | `faary/agent-worker-migration` | `0.0.1` | `0.0.2` | 更新 `agent_worker` 数据库 schema（guest 会话所需变更）；与 worker 0.0.10 同轮发布，由 activities 的 init 容器 `migrate ... up` 在 worker 启动前应用 | 见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md) |
+| 2026-12-04 | `facilities` | `facilities/site` | `0.0.7` | `0.0.8` | 可编辑键白名单新增 `override:dispatcher-think` 与 `override:guest-think`（dispatcher / 游客对话的思考深度），总数到 21；两键都登记了 zod schema，内容先按 JSON 解析再限定为 `off` / `low` / `medium` / `high` / `max`，所以必须保存为 JSON 字符串（如 `"high"`） | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 
 ## 记录规则
 
