@@ -90,7 +90,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（30 个键：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 16）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（31 个键：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 17）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
 
 - **每个服务连自己的库时直接用对应的 URI 键**，不要再拿 host + 密码拼；`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量（`DB_HOST` 用明文 writer endpoint、`DB_PASSWORD` 取 `rdsAgentWorkerPassword`），init 迁移用 `rdsAgentWorkerUri`。逐键映射见 [`SECRETS.md`](SECRETS.md)。
 - **URI 的 host 必须是集群 writer endpoint**（`prod-1.cluster-…`），不是实例 endpoint `prod-1-instance-1.…`：故障切换后实例 endpoint 会变成 reader，写入失败。与 Temporal 的两个 `connectAddr` 同一规则。
@@ -116,10 +116,12 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **init 迁移**：三个 Pod 都有 `migrate` init 容器，**用各自的应用镜像**，`command` 覆盖镜像 ENTRYPOINT：`/usr/local/bin/migrate -direction up`（迁移目录用镜像内 `MIGRATIONS_DIR=/app/migrations`）；init 只注入 `DATABASE_URL`（各自服务的 URI 键，见 [`SECRETS.md`](SECRETS.md)）。
 - **公共环境变量**（三个服务都注入）：`DATABASE_URL`（各服务取自己的 URI 键）、`HTTP_ADDR=:8000`、`GRPC_ADDR=:50050`、`APP_ENV=production`，以及 SendBlue 的 4 个 `SENDBLUE_*` 与 WhatsApp 的 4 个 `WHATSAPP_*`（均 `secretKeyRef`；键名、含义与逐键映射见 [`SECRETS.md`](SECRETS.md)）。
 - **`tools` 额外的 8 项**：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY`、`INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，均 `secretKeyRef`，键映射见 [`SECRETS.md`](SECRETS.md)。
+- **`tools` 的 FastMoss 接入（2026-12-04 起）**：`FASTMOSS_API_KEY` ← `secrets/fastmossApiKey`（FastMoss 开放平台，TikTok 电商数据）；`FASTMOSS_CACHE_TTL=1m` 是清单固定值，表示接口结果的进程内缓存时长，调低会增加对 FastMoss 的请求量。
 - **gRPC 认证**：主容器注入 `GRPC_AUTH_TOKEN`（各服务端校验用，init 迁移容器不注入）；调用方 `MESSAGE_SERVICE_TOKEN` / `TOOLS_SERVICE_TOKEN` / `GRPC_CLIENT_TOKEN` 与服务端引用同一个 Secret 键，轮换时两端一起重启即可，映射见 [`SECRETS.md`](SECRETS.md)。见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-grpc-auth-token.md)。
 - **`account` 额外的 `CODE_HASH_KEY`**：引用 `secrets` 里的哈希密钥键 `faaryAccountCodeHashKey`（production 必填；init 迁移容器不注入）。
 - **`message` 调 account**：`ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`（显式 `dns:///` 选 resolver，走 headless Service 让客户端按 `round_robin` 分摊到各 Pod；2026-12-01 由 `account:50050` 改来）与 `GRPC_CLIENT_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)）；另设 `ACCOUNT_STUB_ENABLED=false` 关掉 `message` 内置的 account stub。
 - **`message` 的 `WEBSITE_URL`**：固定值 `https://faary.ai`（production 必填；2026-12-01 由占位域名 `https://example.com` 改为品牌正式域名）。
+- **`message` 的 `DEV_RESET_COMMAND_ENABLED=true`（2026-12-04 起）**：打开 message 的开发用 reset 命令；`faary` 是 production 单元，生产也开启是 2026-12-04 由人确认的决定。关掉后该命令不可用；它不是凭据，因此不进 Secret。
 - **探针**：三个服务都提供 `GET /healthz` 与 `GET /readyz`，主容器配 liveness / readiness 探针（`http` 端口，`/readyz` 会查库）。
 - **NetworkPolicy**：[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 选中这三个 Pod 与下面的 `website`（共四个），只放行 `cloudflare` 命名空间到 `8000`、同命名空间 `faary` 到 `8000` / `50050`；其他入站默认拒绝。与 `temporal-web-networkpolicy.yaml` 同款前提：VPC CNI 开启 network policy 后才生效，节点流量（kubelet 探针、port-forward）不受影响。
 - **headless Service**：三个服务各另有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 [`headless-services.yaml`](namespaces/faary/headless-services.yaml)，`clusterIP: None`），DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡（客户端要配负载策略，例如 gRPC-go 的 `round_robin`；默认 `pick_first` 仍只连一个 Pod）；常规 ClusterIP Service 的名称与端口不变（Cloudflare 入口仍走 `account:8000` 等常规地址；`message` 调 account 已改指 headless），`agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE` 已改为 `message-headless:50050`。细节见 [note](.agents/notes/implemented/architecture/2026-12-01-add-faary-headless-services.md)。

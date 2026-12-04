@@ -106,6 +106,8 @@ spec:
             # 网站对外地址（production 必填），用品牌正式域名。
             - name: WEBSITE_URL
               value: https://faary.ai
+            # 打开 message 的开发用 reset 命令；生产也开启是 2026-12-04 由人确认的
+            # 决定，关闭后该命令不可用。
             - name: DEV_RESET_COMMAND_ENABLED
               value: "true"
             - name: SENDBLUE_API_KEY_ID

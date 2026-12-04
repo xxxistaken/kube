@@ -14,9 +14,11 @@ Status: implemented
 
 | 文件 / 对象名 | 镜像（`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`） | Service 端口 |
 | --- | --- | --- |
-| `account.yaml` | `account:0.0.2` | `8000` → `http`、`50050` → `grpc` |
-| `message.yaml` | `message:0.0.1` | `8000` → `http`、`50050` → `grpc` |
-| `tools.yaml` | `tools:0.0.1` | `8000` → `http`、`50050` → `grpc` |
+| `account.yaml` | `account` | `8000` → `http`、`50050` → `grpc` |
+| `message.yaml` | `message` | `8000` → `http`、`50050` → `grpc` |
+| `tools.yaml` | `tools` | `8000` → `http`、`50050` → `grpc` |
+
+镜像 tag 只记在 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)，本 note 不维护第二份（当前值以清单与该文件为准）。
 
 三个服务在各自的常规 ClusterIP Service 之外，还各有一个 headless Service（`account-headless` / `message-headless` / `tools-headless`，同一份清单 `headless-services.yaml`，`clusterIP: None`），2026-12-01 新增，供需要按 Pod 粒度寻址的 gRPC 客户端做客户端负载均衡；常规 Service 的名称与端口不变，见 [headless note](../architecture/2026-12-01-add-faary-headless-services.md)。
 
@@ -44,10 +46,13 @@ Status: implemented
 | `GRPC_CLIENT_TOKEN`（仅 `message`） | `secretKeyRef secrets/grpcTokenFaaryAccount`——`message` 调 `account` 的 gRPC 客户端 token（2026-11-30 新增，与 account 服务端 `GRPC_AUTH_TOKEN` 同一个键） |
 | `ACCOUNT_GRPC_ADDR`（仅 `message`） | 字面量 `dns:///account-headless:50050`（2026-11-30 新增 `account:50050`，2026-12-01 改为 headless 地址）；同批加 `ACCOUNT_STUB_ENABLED=false` 关掉内置 account stub |
 | `WEBSITE_URL`（仅 `message`） | 字面量 `https://faary.ai`（2026-11-30 以占位域名新增，2026-12-01 改为品牌正式域名；production 必填） |
+| `DEV_RESET_COMMAND_ENABLED`（仅 `message`） | 字面量 `true`（2026-12-04 新增，生产也开启开发用 reset 命令，由人确认） |
 | `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET` | `secrets/sendBlueApiKeyId` / `sendBlueApiKeySecret` / `sendBlueFromNumber` / `sendBlueSigningSecret` |
 | `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN` | `secrets/whatsAppToken` / `whatsAppPhoneNumberId` / `whatsAppAppSecret` / `whatsAppVerifyToken` |
 
 `tools` 额外注入 8 项 TikTok / Instagram 配置：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY` / `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
+
+2026-12-04 起 `tools` 另注入 FastMoss 接入：`FASTMOSS_API_KEY` 引用 `secrets/fastmossApiKey`（FastMoss 开放平台，TikTok 电商数据），`FASTMOSS_CACHE_TTL=1m` 为清单固定值，表示接口结果的进程内缓存时长；同轮 `message` 新增 `DEV_RESET_COMMAND_ENABLED=true`。见 [服务镜像与 FastMoss / dev-reset note](2026-12-04-bump-faary-services-fastmoss-dev-reset.md)。
 
 ### init 容器迁移
 
@@ -109,5 +114,6 @@ command:
 - 给 `message` 主容器加 `GRPC_CLIENT_TOKEN`（`secrets/grpcTokenFaaryAccount`）与 `ACCOUNT_GRPC_ADDR=account:50050` 后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - 给 `account` 主容器加 `CODE_HASH_KEY`（`secrets/faaryAccountCodeHashKey`）后重新渲染，client 与 server dry-run 通过（2026-11-30）；
 - 给三个服务的公共环境变量加 `GRPC_AUTH_TOKEN`（分别取 `secrets/grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` / `grpcTokenFaaryTools`）、并把 `account` 的主容器与 init 迁移镜像升到 `account:0.0.2` 后重新渲染，client 与 server dry-run 通过（2026-11-30，见 [gRPC token note](2026-11-30-add-faary-grpc-auth-token.md)）；
+- 2026-12-04 合并上游的镜像 bump（`account:0.0.4` / `message:0.0.7` / `tools:0.0.4` / `website:0.0.3`）与 FastMoss / dev-reset 变量后重新渲染：三处服务镜像与 `website` 均为新 tag，`FASTMOSS_API_KEY` 只出现在 `tools`、`DEV_RESET_COMMAND_ENABLED` 只出现在 `message`；client 与 server dry-run 通过（见 [note](2026-12-04-bump-faary-services-fastmoss-dev-reset.md)）；
 - `bash -n namespaces/faary/apply.sh` 通过；
 - **未在线上 apply，也未拉取镜像**：init 迁移能否跑通、`APP_ENV=production` 的配置校验，以及 NetworkPolicy 的实际拦截效果（依赖 CNI），都要在人工应用后才会暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/account -c migrate`，另两个同理），再看主容器日志。

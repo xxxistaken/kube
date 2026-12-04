@@ -80,6 +80,9 @@ spec:
               value: ":50050"
             - name: APP_ENV
               value: "production"
+            # FastMoss（TikTok 电商数据）开放平台接入：key 来自 Secret 键
+            # fastmossApiKey；FASTMOSS_CACHE_TTL 是接口结果的进程内缓存时长，
+            # 固定 1m，调低会增加对 FastMoss 的请求量。
             - name: FASTMOSS_CACHE_TTL
               value: "1m"
             - name: FASTMOSS_API_KEY

@@ -12,10 +12,10 @@
 | --- | --- | --- | --- | --- | --- |
 | `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.12` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖，0.0.12 修正 think 覆盖的 JSON 字符串解析 |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.2` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 `agent_worker` schema |
-| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.3` | 两处是同一镜像，必须一起改 |
-| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.6` | 两处是同一镜像，必须一起改 |
-| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.2` | 两处是同一镜像，必须一起改 |
-| `faary` | `website` | 主容器 | `faary/website` | `0.0.2` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库 |
+| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.3 升来 |
+| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.7` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.6 升来，同轮新增 `DEV_RESET_COMMAND_ENABLED=true` |
+| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.2 升来，同轮新增 FastMoss 接入（`FASTMOSS_API_KEY` / `FASTMOSS_CACHE_TTL`） |
+| `faary` | `website` | 主容器 | `faary/website` | `0.0.3` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-04 由 0.0.2 升来 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
 | `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
 | `development` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | 同上，本地集群 |
@@ -69,6 +69,10 @@
 | 2026-12-04 | `facilities` | `facilities/site` | `0.0.7` | `0.0.8` | 可编辑键白名单新增 `override:dispatcher-think` 与 `override:guest-think`（dispatcher / 游客对话的思考深度），总数到 21；两键都登记了 zod schema，内容先按 JSON 解析再限定为 `off` / `low` / `medium` / `high` / `max`，所以必须保存为 JSON 字符串（如 `"high"`） | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 | 2026-12-04 | `faary` | `faary/agent-worker` | `0.0.10` | `0.0.11` | dispatcher / guest 新增 `--think-level` / `THINK_LEVEL`（默认 `high`，按 `AI_CLIENT` 映射成 openai `reasoning.effort` 或 gemini `thinking_config.thinking_level`），并读取 facilities 的 `override:dispatcher-think` / `override:guest-think` 做动态覆盖（只受 `USE_FACILITIES` 控制，不查 developer）；五份清单同一镜像一起升，migration 仍 `0.0.2` | 见 [think level note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-think-level.md) |
 | 2026-12-04 | `faary` | `faary/agent-worker` | `0.0.11` | `0.0.12` | 修正 facilities think 覆盖的解析：worker 改用 `ThinkLevelAdapter.validate_json`（0.0.11 用 `validate_python`，读不到站点写入的 JSON 字符串 `"high"`，会静默回退默认值）。清单只换 tag，`THINK_LEVEL` / `USE_FACILITIES` 不变，migration 仍 `0.0.2` | 见 [think level note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-think-level.md) |
+| 2026-12-04 | `faary` | `faary/account` | `0.0.3` | `0.0.4` | 未记录（提交信息只写 bump 与新增 FastMoss / dev-reset 环境变量，未说明 account 的具体变更） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
+| 2026-12-04 | `faary` | `faary/message` | `0.0.6` | `0.0.7` | 未记录（提交信息只写 bump 与新增 FastMoss / dev-reset 环境变量；同轮清单新增 `DEV_RESET_COMMAND_ENABLED=true`，是否与镜像强绑定未确认） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
+| 2026-12-04 | `faary` | `faary/tools` | `0.0.2` | `0.0.4` | 未记录（提交信息只写 bump 与 FastMoss / dev-reset；同轮清单新增 `FASTMOSS_API_KEY` / `FASTMOSS_CACHE_TTL=1m`，FastMoss 接入是否从 0.0.4 起生效未确认） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
+| 2026-12-04 | `faary` | `faary/website` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump，未说明 website 的具体变更） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
 
 ## 记录规则
 
