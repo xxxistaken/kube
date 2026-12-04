@@ -14,7 +14,7 @@ Status: implemented
 
 ## Decision
 
-- 五份 `agent-worker` Deployment 一起升到 `faary/agent-worker:0.0.11`（同一镜像规则）；`agent-worker-migration` 仍 `0.0.2`。
+- 五份 `agent-worker` Deployment 一起升到 `faary/agent-worker:0.0.12`（同一镜像规则）；`agent-worker-migration` 仍 `0.0.2`。0.0.12 只修正 facilities think 值的 JSON 解析，清单除 tag 外不变（0.0.11 引入了 `THINK_LEVEL` / think 覆盖）。
 - `agent-worker-dispatcher`：新增固定值 `THINK_LEVEL=high`。
 - `agent-worker-guest`：新增固定值 `THINK_LEVEL=high` 与 `USE_FACILITIES=true`。
 - `agent-worker-activities` / `agent-worker-sub-task-demo` / `agent-bridge`：**不**加 `THINK_LEVEL`（前两个的 `MiscActivities` 用占位值，bridge 不建模型客户端；变量会被忽略）。
@@ -33,12 +33,12 @@ Status: implemented
 - 默认 `high` 与旧行为基本一致（DeepSeek 默认 effort 为 high，Gemini 4 Neon 默认也是 HIGH），所以这次升级本身不改变思考强度。
 - 解析时机：`create_agent` 里每个 workflow run 解析一次，即 run 内固定；改 facilities 值后，已有 run 要等下次新 run 或 `continue-as-new` 才生效。
 
-## 已知缺口：站点写入格式与 worker 解析不一致
+## facilities think 值的格式（0.0.12 起）
 
-- facilities site 0.0.8 对两个 think 键先 `JSON.parse` 再校验，Redis 里存的是带引号的 JSON 字符串（如 `"high"`）。
-- worker 0.0.11 的 `InboundWorkflow.create_chat_options` 用 `ThinkLevelAdapter.validate_python(raw)` 直接校验读到的原文（只 strip 空白），带引号的 `"high"` 不匹配 `Literal`，会记 `parse think level from facilities` 并回退 worker 默认值。
-- 因此按 0.0.11 + site 0.0.8 的组合，**动态覆盖当前不会生效**，只有清单里的 `THINK_LEVEL` 生效；本节记录该事实，配置本身仍先行落地，修好后无需再改清单。
-- 修复方向（需要下一次发版，二选一）：worker 改用 `validate_json`（与 `config:developer-list` 的既有约定一致，改动最小）；或站点改成按纯文本校验并存纯文本（站点侧要改 schema 与写入格式）。本仓库只交付清单，没有改应用仓库。
+- facilities site 0.0.8 对两个 think 键先 `JSON.parse` 再校验，Redis 里存的是带引号的 JSON 字符串（如 `"high"`）；不带引号的 `high` 会在站点保存阶段被拒绝。
+- worker 0.0.12 起 `InboundWorkflow.create_chat_options` 用 `ThinkLevelAdapter.validate_json(raw_think)` 解析，与站点格式一致；值非法或为空时记日志并回退 worker 的 `THINK_LEVEL`。
+- 0.0.11 用的是 `validate_python`，读不到带引号的 JSON 字符串，会静默回退默认值；0.0.12 修复该缺陷（应用 commit `ed87df5 bugfix: redis think level is string with '"'`）。因此清单在 0.0.11 与 0.0.12 之间只需换 tag，`THINK_LEVEL` / `USE_FACILITIES` 不变。
+- 当前两侧约定是 JSON 字符串，与 `config:developer-list` 一致；若以后把站点改成存纯文本，worker 要同步改用 `validate_python`。
 
 ## Alternatives considered
 
@@ -56,7 +56,7 @@ Status: implemented
 
 - 五份清单仍是同一镜像；`THINK_LEVEL` 只出现在 dispatcher / guest 两处，`USE_FACILITIES` 从 dispatcher 一处变成 dispatcher + guest 两处。
 - 改 `THINK_LEVEL` 要重新 apply（env 变化触发滚动；`imagePullPolicy: IfNotPresent` 不会重拉镜像）；facilities 覆盖则在下一个新 workflow run / `continue-as-new` 后生效，在途 run 保持旧 options。
-- 动态调整在修复上面的格式缺口前不可用；排障看 dispatcher / guest 日志里的 `chat options: client=... think_level=...` 与 `parse think level from facilities`。
+- 动态调整从 0.0.12 起可用（站点存 JSON 字符串、worker `validate_json` 解析）；排障看 dispatcher / guest 日志里的 `chat options: client=... think_level=...`、`create_chat_options` 与 `parse think level from facilities`。
 - facilities 的值必须是精确小写；非法值回退默认而不是让 workflow 失败，排查时容易误以为“没生效”。
 - `faary` 仍是线上单元，只交付 `apply.sh` 命令，由人确认后执行；facilities 侧的键也要人通过站点写入。
 
@@ -64,10 +64,12 @@ Status: implemented
 
 2026-12-04 只读校验（本地 orbstack context，`kubectl apply --dry-run=server` 落在 `default` 命名空间、只校验 schema）：
 
-- `kubectl kustomize namespaces/faary`：五处主容器为 `agent-worker:0.0.11`，migration init 仍 `agent-worker-migration:0.0.2`；
+- `kubectl kustomize namespaces/faary`：五处主容器为 `agent-worker:0.0.12`，migration init 仍 `agent-worker-migration:0.0.2`；
 - 渲染结果里 `THINK_LEVEL` 恰好两处（`agent-worker-dispatcher`、`agent-worker-guest`，值 `high`），`USE_FACILITIES` 也恰好两处（同两个 Deployment，值 `true`）；activities / sub-task-demo / bridge 没有这两个变量；
 - `kubectl apply --dry-run=client -f -` 与 `kubectl apply --dry-run=server -n default -f -` 都通过；
 - `bash -n namespaces/faary/apply.sh` 通过。
+
+同日把 tag 从 `0.0.11` 换到 `0.0.12`（应用修正 JSON 解析）后重跑同样的 kustomize 与 client / server dry-run，结果不变（仅镜像 tag 变化）；`THINK_LEVEL` / `USE_FACILITIES` 的分布与上面一致。
 
 未在线上 apply；镜像拉取、facilities 覆盖端到端都需要人工应用后验证。
 

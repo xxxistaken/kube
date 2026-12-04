@@ -27,7 +27,7 @@ Status: implemented
 
 **0.0.7 的应用侧变化**：白名单新增 `override:guest-instructions`（游客对话 system prompt），总数到 19 个。该键未登记 zod schema，按任意文本放行。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变。
 
-**0.0.8 的应用侧变化**：白名单新增 `override:dispatcher-think` 与 `override:guest-think`（dispatcher / 游客对话的思考深度），总数到 21 个。两键都登记了 zod schema：内容先按 JSON 解析，再校验为 `off` / `low` / `medium` / `high` / `max` 之一，所以保存时必须是 JSON 字符串（例如 `"high"`；不带引号的 `high` 会在 JSON 解析阶段失败）。同样只换 tag，清单不变。读取方是 `faary` 的 `agent-worker`（0.0.11 起，dispatcher / guest 在 `USE_FACILITIES=true` 时读取）；它按纯文本解析，与本站点的 JSON 字符串要求暂不一致，动态覆盖会回退 worker 默认值，见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)。
+**0.0.8 的应用侧变化**：白名单新增 `override:dispatcher-think` 与 `override:guest-think`（dispatcher / 游客对话的思考深度），总数到 21 个。两键都登记了 zod schema：内容先按 JSON 解析，再校验为 `off` / `low` / `medium` / `high` / `max` 之一，所以保存时必须是 JSON 字符串（例如 `"high"`；不带引号的 `high` 会在 JSON 解析阶段失败）。同样只换 tag，清单不变。读取方是 `faary` 的 `agent-worker`（0.0.11 起，dispatcher / guest 在 `USE_FACILITIES=true` 时读取；0.0.12 起按 JSON 字符串解析，与本站点要求一致，动态覆盖生效；0.0.11 会回退 worker 默认值），见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)。
 
 **Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
 
