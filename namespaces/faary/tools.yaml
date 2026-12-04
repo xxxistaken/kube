@@ -34,7 +34,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.4
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -59,7 +59,7 @@ spec:
                 - ALL
       containers:
         - name: tools
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -80,6 +80,13 @@ spec:
               value: ":50050"
             - name: APP_ENV
               value: "production"
+            - name: FASTMOSS_CACHE_TTL
+              value: "1m"
+            - name: FASTMOSS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: fastmossApiKey
             # 服务端校验入站 gRPC 用的 token。
             - name: GRPC_AUTH_TOKEN
               valueFrom:

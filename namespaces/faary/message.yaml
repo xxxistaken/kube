@@ -38,7 +38,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.6
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.7
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -63,7 +63,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.6
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -106,6 +106,8 @@ spec:
             # 网站对外地址（production 必填），用品牌正式域名。
             - name: WEBSITE_URL
               value: https://faary.ai
+            - name: DEV_RESET_COMMAND_ENABLED
+              value: "true"
             - name: SENDBLUE_API_KEY_ID
               valueFrom:
                 secretKeyRef:
