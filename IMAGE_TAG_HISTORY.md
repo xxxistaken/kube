@@ -10,7 +10,7 @@
 
 | 单元 | 工作负载 / 位置 | 容器 | 镜像 | 当前 tag | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.10` | 五份清单同一镜像、不同 `command` 入口；0.0.10 起支持 guest 类型消息 |
+| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.11` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖 |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.2` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 `agent_worker` schema |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.3` | 两处是同一镜像，必须一起改 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.6` | 两处是同一镜像，必须一起改 |
@@ -67,6 +67,7 @@
 | 2026-12-04 | `faary` | `faary/agent-worker` | `0.0.9` | `0.0.10` | 支持 guest 类型消息：bridge 对 uid=0 的入站消息按 `identity_id` 路由到 `guest-{identity_id}` 与 `guest` 任务队列；新增 `agent-worker-guest` Deployment 承载 `GuestWorkflow`，activities 新增 `ACCOUNT_SERVICE` / `ACCOUNT_SERVICE_TOKEN`。五份清单同一镜像一起升，需与 migration 0.0.2 同轮发布 | 见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md) |
 | 2026-12-04 | `faary` | `faary/agent-worker-migration` | `0.0.1` | `0.0.2` | 更新 `agent_worker` 数据库 schema（guest 会话所需变更）；与 worker 0.0.10 同轮发布，由 activities 的 init 容器 `migrate ... up` 在 worker 启动前应用 | 见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md) |
 | 2026-12-04 | `facilities` | `facilities/site` | `0.0.7` | `0.0.8` | 可编辑键白名单新增 `override:dispatcher-think` 与 `override:guest-think`（dispatcher / 游客对话的思考深度），总数到 21；两键都登记了 zod schema，内容先按 JSON 解析再限定为 `off` / `low` / `medium` / `high` / `max`，所以必须保存为 JSON 字符串（如 `"high"`） | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
+| 2026-12-04 | `faary` | `faary/agent-worker` | `0.0.10` | `0.0.11` | dispatcher / guest 新增 `--think-level` / `THINK_LEVEL`（默认 `high`，按 `AI_CLIENT` 映射成 openai `reasoning.effort` 或 gemini `thinking_config.thinking_level`），并读取 facilities 的 `override:dispatcher-think` / `override:guest-think` 做动态覆盖（只受 `USE_FACILITIES` 控制，不查 developer）；五份清单同一镜像一起升，migration 仍 `0.0.2` | 见 [think level note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-think-level.md) |
 
 ## 记录规则
 

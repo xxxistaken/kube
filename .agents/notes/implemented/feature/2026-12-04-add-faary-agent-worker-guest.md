@@ -15,7 +15,7 @@ Status: implemented
 `namespaces/faary/` 在 2026-12-04 同轮做四处变更：
 
 1. **镜像 tag**：四个既有 worker 与新增的 `agent-worker-guest` 统一到 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.10`；`agent-worker-activities` 的 init 迁移镜像从 `agent-worker-migration:0.0.1` 升到 `0.0.2`。两个镜像独立记录在 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。
-2. **新增 `agent-worker-guest` Deployment**（`agent-worker-guest-deployment.yaml`，已列入 `kustomization.yaml`）：与 dispatcher 同源同镜像，`command: guest`，环境变量为 `TEMPORAL_SERVICE` / `S3_BUCKET` / `LOG_LEVEL` 与四个 `AI_*` 键；不直接访问数据库，没有 init 容器；`terminationGracePeriodSeconds: 600`（与 dispatcher 同理，等模型调用收尾）。
+2. **新增 `agent-worker-guest` Deployment**（`agent-worker-guest-deployment.yaml`，已列入 `kustomization.yaml`）：与 dispatcher 同源同镜像，`command: guest`，环境变量为 `TEMPORAL_SERVICE` / `S3_BUCKET` / `LOG_LEVEL` 与四个 `AI_*` 键（0.0.11 起另有 `THINK_LEVEL=high` 与 `USE_FACILITIES=true`，见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)）；不直接访问数据库，没有 init 容器；`terminationGracePeriodSeconds: 600`（与 dispatcher 同理，等模型调用收尾）。
 3. **activities 增加 account 客户端**：在 `MESSAGE_SERVICE_TOKEN` 之后注入 `ACCOUNT_SERVICE=account-headless:50050` 与 `ACCOUNT_SERVICE_TOKEN`（`secretKeyRef secrets/grpcTokenFaaryAccount`），地址用 headless Service，理由与 message / tools 一致。
 4. **迁移与 worker 同轮**：migration 0.0.2 的 `migrate ... up` 仍只挂在 activities 的 init 容器上，先于该 Pod 的主容器执行；其余 worker 的 DB 调用都经 Temporal 到 activities，因此 schema 迁移实际被 activities 的就绪 blocking，不会被新 worker 抢先使用。
 
@@ -23,7 +23,7 @@ Status: implemented
 
 - bridge 对 `uid == 0` 的消息走 `guest-{identity_id}` / `guest` 队列；`identity_id <= 0` 时记 error、`AcceptAgentDispatch` 释放 lease 后丢弃，不会退化成所有游客共享的 `guest-0`。这条规则在应用侧，清单只负责让 `guest` 队列有 worker。
 - guest 与 dispatcher 共用 `secrets` 的 `aiClient` / `aiBase` / `aiKey` / `aiModel` 四个键，但各自建模型客户端；换 provider 或模型时两个 Deployment 一起受影响。
-- guest **不注入** `USE_FACILITIES`，也不注入 `FACILITIES_REDIS_HOST`：游客 `uid=0`，`check_is_developer` 显式拒绝 `uid <= 0`，facilities 覆盖本来就不会生效；facilities 地址仍只属于 activities。
+- guest 不注入 `FACILITIES_REDIS_HOST`：facilities 地址仍只属于 activities。0.0.10 时 guest 也不注入 `USE_FACILITIES`（游客 `uid=0`，`check_is_developer` 显式拒绝 `uid <= 0`，指令 / skill 覆盖本来就不会生效）；0.0.11 起改为注入 `USE_FACILITIES=true`，只为 workflow 级的 `override:guest-think` 服务，理由与边界见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)。
 - guest 不挂 Service / Ingress / 探针，与其它 worker 一致；S3 读写走 ServiceAccount `agent-worker` 的 EKS Pod Identity。
 
 ## 迁移与版本顺序
@@ -37,7 +37,7 @@ Status: implemented
 2026-12-04：
 
 - `kubectl kustomize namespaces/faary` 渲染出 9 个 Deployment；`agent-worker` 主镜像恰好五处 `0.0.10`，migration init 恰好一处 `0.0.2`；
-- `agent-worker-guest` 的 `command` 为 `guest`，`AI_CLIENT` / `AI_BASE` / `AI_KEY` / `AI_MODEL` 各一处，`terminationGracePeriodSeconds: 600`，没有 init 容器与 `USE_FACILITIES`；
+- `agent-worker-guest` 的 `command` 为 `guest`，`AI_CLIENT` / `AI_BASE` / `AI_KEY` / `AI_MODEL` 各一处，`terminationGracePeriodSeconds: 600`，没有 init 容器；0.0.10 时没有 `USE_FACILITIES`（0.0.11 起新增，见 think level note）；
 - `ACCOUNT_SERVICE` / `ACCOUNT_SERVICE_TOKEN` 只在 `agent-worker-activities`，`ACCOUNT_SERVICE` 值为 `account-headless:50050`；`MESSAGE_SERVICE` / `TOOLS_SERVICE` / `FACILITIES_REDIS_HOST` 均未受影响；
 - `kubectl apply --dry-run=client -f` 与 `kubectl apply --dry-run=server -n default -f` 都通过（server dry-run 落在 `default`，只校验 API schema，未创建任何对象）；
 - `bash -n namespaces/faary/apply.sh` 通过。
@@ -54,7 +54,7 @@ Status: implemented
 
 **guest 保持默认 30s**——guest 与 dispatcher 一样会在 round 中调模型，默认 30s 容易打断收尾；给 600 与 dispatcher 对齐，代价只是滚动更新最多多等 10 分钟。落选。
 
-**把 `USE_FACILITIES` 也注入 guest**——游客永远不是 developer，开关不会生效，只会多一个误导性的配置依赖；地址本来就不在 guest。落选。
+**把 `USE_FACILITIES` 也注入 guest**——0.0.10 时游客永远不是 developer，开关只会打开一个不会生效的依赖，因此落选；0.0.11 引入不查 developer 的 `override:guest-think` 后重新评估并改为注入（见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)），该结论仅对 0.0.10 成立。
 
 **`ACCOUNT_SERVICE` 用常规 ClusterIP `account:50050`**——可用，但应用侧对 account channel 配了 `round_robin`，headless Service 才能让 DNS 返回每个 Ready Pod 做客户端负载均衡；与 message / tools 的写法也保持一致。落选。
 
