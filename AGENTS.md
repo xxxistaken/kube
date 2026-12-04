@@ -24,3 +24,7 @@ Co-authored-by: Claude Code <noreply@anthropic.com>
 - 同一个 agent 在后续提交中复用同一个标识字符串, 便于按名称检索.
 - 无论改动由谁发起, 只要 commit 由 agent 创建就带上 trailer; 人类 author 保持不变, 人类主导的 commit 不必补.
 - agent 产出的 note 与代码/配置属于同一个变更, 放进同一个 commit, 不要拆成"先代码后补 note".
+
+## 本机专属内容归 `AGENTS.local.md`
+
+**凡是只在本机成立、因人而异或不能公开的内容，一律写入仓库根目录的 `AGENTS.local.md`（在 `.gitignore` 中忽略, 如果在`.gitignore`中不存在则根据用户需求自动添加或提醒添加，不提交、不随仓库分发），不要写进 `AGENTS.md`、`PROJECT_STRUCTURE.md`、`.agents/notes/` 或其他会提交的文件。** 这样不同开发者的环境互不干扰，也不会把本机信息推给别人。

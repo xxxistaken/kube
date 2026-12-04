@@ -3,3 +3,6 @@
 
 .DS_Store
 Thumb.db
+
+# 本机专属说明，不提交、不随仓库分发
+AGENTS.local.md
