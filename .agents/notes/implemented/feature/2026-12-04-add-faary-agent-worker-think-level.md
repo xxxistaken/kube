@@ -14,7 +14,7 @@ Status: implemented
 
 ## Decision
 
-- 五份 `agent-worker` Deployment 一起升到 `faary/agent-worker:0.0.12`（同一镜像规则）；`agent-worker-migration` 仍 `0.0.2`。0.0.12 只修正 facilities think 值的 JSON 解析，清单除 tag 外不变（0.0.11 引入了 `THINK_LEVEL` / think 覆盖）。
+- 五份 `agent-worker` Deployment 一起升到 `faary/agent-worker:0.0.13`（同一镜像规则）；`agent-worker-migration` 仍 `0.0.2`。0.0.12 修正 facilities think 值的 JSON 解析、0.0.13 修正 `create_chat_options` 未声明 async，清单除 tag 外不变（0.0.11 引入了 `THINK_LEVEL` / think 覆盖）。
 - `agent-worker-dispatcher`：新增固定值 `THINK_LEVEL=high`。
 - `agent-worker-guest`：新增固定值 `THINK_LEVEL=high` 与 `USE_FACILITIES=true`。
 - `agent-worker-activities` / `agent-worker-sub-task-demo` / `agent-bridge`：**不**加 `THINK_LEVEL`（前两个的 `MiscActivities` 用占位值，bridge 不建模型客户端；变量会被忽略）。
@@ -32,6 +32,12 @@ Status: implemented
 - gemini：`thinking_config.thinking_level`，`off` / `low → LOW`、`medium → MEDIUM`、`high` / `max → HIGH`。
 - 默认 `high` 与旧行为基本一致（DeepSeek 默认 effort 为 high，Gemini 4 Neon 默认也是 HIGH），所以这次升级本身不改变思考强度。
 - 解析时机：`create_agent` 里每个 workflow run 解析一次，即 run 内固定；改 facilities 值后，已有 run 要等下次新 run 或 `continue-as-new` 才生效。
+
+## activity 实现（0.0.13）
+
+- `create_chat_options` 在 0.0.11 / 0.0.12 里用同步 `def` 注册，而同一 worker 的其它 activity（`utc_now` / `iso_now` / `read_env`）都是 `async def`；0.0.13 改成 `async def`（应用 commit `e1403f3 bugfix: activity must be async`）。
+- activity 名、参数与返回值不变，所以清单只需换 tag；workflow history 的事件类型不变，不需要 `workflow.patched`。已经失败的 run 需要重新触发才能用上新实现，activity 重试中的 run 会由新 worker 接手。
+- 应用 commit 没有记录同步实现的具体报错；这里只记录「它被当作 bug 修复」，不要把原因反推成 SDK 的确定性限制。
 
 ## facilities think 值的格式（0.0.12 起）
 
@@ -56,7 +62,7 @@ Status: implemented
 
 - 五份清单仍是同一镜像；`THINK_LEVEL` 只出现在 dispatcher / guest 两处，`USE_FACILITIES` 从 dispatcher 一处变成 dispatcher + guest 两处。
 - 改 `THINK_LEVEL` 要重新 apply（env 变化触发滚动；`imagePullPolicy: IfNotPresent` 不会重拉镜像）；facilities 覆盖则在下一个新 workflow run / `continue-as-new` 后生效，在途 run 保持旧 options。
-- 动态调整从 0.0.12 起可用（站点存 JSON 字符串、worker `validate_json` 解析）；排障看 dispatcher / guest 日志里的 `chat options: client=... think_level=...`、`create_chat_options` 与 `parse think level from facilities`。
+- 动态调整从 0.0.13 起可用（0.0.12 修 JSON 解析、0.0.13 修 activity async）；排障看 dispatcher / guest 日志里的 `chat options: client=... think_level=...`、`create_chat_options` 与 `parse think level from facilities`。
 - facilities 的值必须是精确小写；非法值回退默认而不是让 workflow 失败，排查时容易误以为“没生效”。
 - `faary` 仍是线上单元，只交付 `apply.sh` 命令，由人确认后执行；facilities 侧的键也要人通过站点写入。
 
@@ -64,12 +70,12 @@ Status: implemented
 
 2026-12-04 只读校验（本地 orbstack context，`kubectl apply --dry-run=server` 落在 `default` 命名空间、只校验 schema）：
 
-- `kubectl kustomize namespaces/faary`：五处主容器为 `agent-worker:0.0.12`，migration init 仍 `agent-worker-migration:0.0.2`；
+- `kubectl kustomize namespaces/faary`：五处主容器为 `agent-worker:0.0.13`，migration init 仍 `agent-worker-migration:0.0.2`；
 - 渲染结果里 `THINK_LEVEL` 恰好两处（`agent-worker-dispatcher`、`agent-worker-guest`，值 `high`），`USE_FACILITIES` 也恰好两处（同两个 Deployment，值 `true`）；activities / sub-task-demo / bridge 没有这两个变量；
 - `kubectl apply --dry-run=client -f -` 与 `kubectl apply --dry-run=server -n default -f -` 都通过；
 - `bash -n namespaces/faary/apply.sh` 通过。
 
-同日把 tag 从 `0.0.11` 换到 `0.0.12`（应用修正 JSON 解析）后重跑同样的 kustomize 与 client / server dry-run，结果不变（仅镜像 tag 变化）；`THINK_LEVEL` / `USE_FACILITIES` 的分布与上面一致。
+同日把 tag 从 `0.0.11` 换到 `0.0.12`（应用修正 JSON 解析）、再换到 `0.0.13`（修复 activity async）后各重跑一次同样的 kustomize 与 client / server dry-run，结果不变（仅镜像 tag 变化）；`THINK_LEVEL` / `USE_FACILITIES` 的分布与上面一致。
 
 未在线上 apply；镜像拉取、facilities 覆盖端到端都需要人工应用后验证。
 
