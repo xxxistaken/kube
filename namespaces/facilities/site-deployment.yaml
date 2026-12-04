@@ -1,8 +1,9 @@
 # site：内部开发人员用的运维站点（vinext 打包的 Next.js 前端，容器监听 3000）。
 # 当前只有一个功能：编辑 facilities 里 Valkey 的可编辑键。白名单在应用仓库
-# backend/redis_config_manipulate.ts（0.0.6 起 18 个键：dispatcher prompt、
-# 8 组 skill 的 description/instructions、developer list），登记了 zod schema
-# 的键在保存前与写入前各校验一次；后续监控 / 发布 / 日志等模块按需接进同一个站点。
+# backend/redis_config_manipulate.ts（0.0.7 起 19 个键：dispatcher prompt、
+# guest prompt、8 组 skill 的 description/instructions、developer list），
+# 登记了 zod schema 的键在保存前与写入前各校验一次；后续监控 / 发布 / 日志
+# 等模块按需接进同一个站点。
 #
 # 访问路径：浏览器 → Cloudflare（Public Hostname + Access）→ cloudflared
 # （cloudflare 命名空间）→ Service site:3000 → 本 Deployment。集群内只允许
@@ -39,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: site
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/facilities/site:0.0.6
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/facilities/site:0.0.7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

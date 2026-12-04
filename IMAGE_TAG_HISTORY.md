@@ -24,7 +24,7 @@
 | `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.11.2` | Tunnel connector，2 副本 |
 | `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
-| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.6` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.6 起白名单扩到 18 个键并对登记了 schema 的键做格式校验 |
+| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.7` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.7 起白名单扩到 19 个键（新增游客对话 system prompt `override:guest-instructions`）并对登记了 schema 的键做格式校验 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
 
@@ -63,6 +63,7 @@
 | 2026-12-02 | `faary` | `faary/agent-worker` | `0.0.7` | `0.0.8` | 外部工具确认改为零信任执行：写工具返回 `wait_confirmation` 时，运行时把挑战与 canonical 参数冻结进 session state（`custom.pending_tool_confirmations`），模型只拿 `pending_id` / 摘要 / 过期时间；用户确认后由内置控制工具用当前入站消息 id 执行，`confirmation_id` 与 `confirmed_by_message_id` 不再经过模型。无新增环境变量、`agent_worker` schema 不变，四个 Deployment 同一镜像，一起升；`dispatcher` 与 `activities` 必须同版本 | 见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md) |
 | 2026-12-03 | `facilities` | `facilities/site` | `0.0.4` | `0.0.6` | 可编辑键从只有 dispatcher prompt 扩到 18 个（dispatcher system prompt、8 组 skill 的 description/instructions、developer list），并在保存前与写入前对登记了 zod schema 的键做格式校验；未登记 schema 的键仍按任意文本放行 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 | 2026-12-03 | `faary` | `faary/agent-worker` | `0.0.8` | `0.0.9` | dispatcher 增加 `AI_CLIENT`（Secret 键 `aiClient`，`openai` / `gemini`）与固定值 `USE_FACILITIES=true`，完成 facilities 对接；facilities 地址仍只在 `agent-worker-activities` 的 `FACILITIES_REDIS_HOST`，四个 Deployment 同一镜像一起升 | 见 [note](.agents/notes/implemented/feature/2026-12-03-enable-facilities-and-ai-client-for-dispatcher.md) |
+| 2026-12-04 | `facilities` | `facilities/site` | `0.0.6` | `0.0.7` | 可编辑键白名单新增 `override:guest-instructions`（游客对话 system prompt），总数到 19；该键未登记 zod schema，按任意文本放行 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 
 ## 记录规则
 
