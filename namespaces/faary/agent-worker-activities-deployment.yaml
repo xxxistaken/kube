@@ -1,7 +1,7 @@
-# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask 五组 activity。
+# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask / tools / facilities / account 八组 activity。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
-# command 指定；同一镜像被本目录的四个业务进程共用，各自 command 不同。
+# command 指定；同一镜像被本目录的五个业务进程共用，各自 command 不同。
 #
 # 启动前由 init 容器跑一次数据库迁移：agent-worker-migration 是 golang-migrate
 # v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），这里补 `-database <uri>`
@@ -9,8 +9,9 @@
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
-# 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryTools 用作调
-# message / tools 的 MESSAGE_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN），由人在集群侧维护，
+# 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
+# grpcTokenFaaryTools 用作调 message / account / tools 的 MESSAGE_SERVICE_TOKEN /
+# ACCOUNT_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN），由人在集群侧维护，
 # 不由本单元创建或回收。S3 走
 # ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
@@ -45,7 +46,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.1
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.2
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -70,7 +71,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.9
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.10
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -81,8 +82,8 @@ spec:
               value: temporal-frontend:7233
             - name: S3_BUCKET
               value: agent-backup-783037964060-us-east-1-an
-            # 日志级别固定为 INFO，四个进程一致；只注入主容器，init 迁移容器
-            # （golang-migrate）不读这个变量。要改级别就改这四处。
+            # 日志级别固定为 INFO，五个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这五处。
             - name: LOG_LEVEL
               value: INFO
             # activities 负责 database activities，因此需要数据库连接参数。
@@ -111,6 +112,18 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMessage
+            # 2026-12-04 起 activities 新增 channel identity 等 account activities，
+            # 需要 account 的 gRPC 地址与 token。地址用 headless Service，理由同
+            # message / tools：DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
+            - name: ACCOUNT_SERVICE
+              value: account-headless:50050
+            # 调 account 的 gRPC token（同一个 Secret 键，对应 account 的
+            # GRPC_AUTH_TOKEN）。
+            - name: ACCOUNT_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryAccount
             # 指向 tools 的 headless Service，理由同上面的 message-headless：
             # DNS 直接返回每个 Ready 的 tools Pod 地址，而不是虚拟 IP。
             - name: TOOLS_SERVICE

@@ -18,7 +18,7 @@ Status: implemented
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：
   - 「当前版本」表：单元、工作负载 / 位置、容器、镜像、当前 tag、备注；覆盖 ECR 业务镜像（`agent-worker` / `agent-worker-migration` / `account` / `message` / `tools`）、第三方镜像（`postgres` / `valkey` / `cloudflared`）与 Temporal 的 chart 1.8.0 / appVersion 1.32.2 / UI pin 2.58.1。
   - 「更新历史」表：日期、镜像、旧 tag、新 tag、原因、记录（commit 或 note）。按 git 历史回填到首次入库；提交信息里没有原因的（`message` 0.0.2、`agent-worker` 0.0.3 / 0.0.4）明确写「未记录」，不猜。
-  - 记录规则：改 tag 同一变更里同时改「当前版本」与「更新历史」；同一镜像的多处出现一起改（init 与主容器、四个 worker Deployment）；init 迁移镜像独立于主镜像；历史只追加。
+  - 记录规则：改 tag 同一变更里同时改「当前版本」与「更新历史」；同一镜像的多处出现一起改（init 与主容器、全部 worker Deployment）；init 迁移镜像独立于主镜像；历史只追加。
   - 操作注意：`IfNotPresent` + 可变 tag 要 `rollout restart`；`postgres` 大版本不能复用旧 PVC；升级 Temporal chart 时复核 UI pin 与 `numHistoryShards`。
 - [`SECRETS.md`](../../../../SECRETS.md)：
   - 总览：三个 Secret——`faary/secrets`（29 键）、`cloudflare/secrets`（1 键）、`development/secrets`（2 键），逐项写明键数、维护方（均为集群侧的人，非本 repo）、值来源（Aurora / provider / 平台后台 / Cloudflare 控制台 / 本地自定）。

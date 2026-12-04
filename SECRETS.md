@@ -61,13 +61,13 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
-| `aiClient` | 模型客户端类型，只接受 `openai` 或 `gemini`；决定 dispatcher 用哪个 chat client | 否（标识） | `agent-worker-dispatcher` → `AI_CLIENT` |
-| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段）；只在 `aiClient=openai` 时使用 | 否（标识） | `agent-worker-dispatcher` → `AI_BASE` |
-| `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` → `AI_KEY` |
-| `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` → `AI_MODEL` |
+| `aiClient` | 模型客户端类型，只接受 `openai` 或 `gemini`；决定 dispatcher / guest 用哪个 chat client | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_CLIENT` |
+| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段）；只在 `aiClient=openai` 时使用 | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_BASE` |
+| `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_KEY` |
+| `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_MODEL` |
 
 - 四个键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
-- `aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让 dispatcher 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
+- 四个键同时注入 dispatcher 与 guest 两个 worker（0.0.10 起 guest 有独立的 `guest` 任务队列与模型客户端）；`aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让对应 Pod 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
 - `gemini` 只读 `aiKey` / `aiModel`，忽略 `aiBase`；切回 `openai` 时 `aiBase` 必须有效。`aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
 
 ### gRPC 认证（3）
@@ -76,12 +76,12 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
-| `grpcTokenFaaryAccount` | 调 `account` 的 gRPC token | 是 | `account` 服务端校验 → `GRPC_AUTH_TOKEN`；`message` 客户端 → `GRPC_CLIENT_TOKEN`；`website` 客户端 → `ACCOUNT_GRPC_TOKEN` |
+| `grpcTokenFaaryAccount` | 调 `account` 的 gRPC token | 是 | `account` 服务端校验 → `GRPC_AUTH_TOKEN`；`message` 客户端 → `GRPC_CLIENT_TOKEN`；`agent-worker-activities` → `ACCOUNT_SERVICE_TOKEN`；`website` 客户端 → `ACCOUNT_GRPC_TOKEN` |
 | `grpcTokenFaaryMessage` | 调 `message` 的 gRPC token | 是 | `message` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `MESSAGE_SERVICE_TOKEN`；`website` 客户端 → `MESSAGE_GRPC_TOKEN` |
 | `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` → `TOOLS_SERVICE_TOKEN` |
 
 - 三个 `migrate` init 容器不注入这些 token（只连数据库）。
-- 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools` 与 `agent-worker-activities`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message` 与 `website`。
+- 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools` 与 `agent-worker-activities`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
 - `website` 只做客户端：它持有 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` 两个 token（注入为 `ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`），不注入 `grpcTokenFaaryTools`（到 `tools` 走内部 HTTP `http://tools:8000`）；`brain` 尚未上线，清单里也还没有 `grpcTokenFaaryBrain`。
 
 ### `account` 哈希密钥（1）
@@ -129,7 +129,7 @@ env:
         key: rdsFaaryAccountUri   # message → rdsFaaryMessageUri；tools → rdsFaaryToolsUri
 ```
 
-`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量：`DB_HOST` 是明文 writer endpoint（Secret 没有单独的 host 键），`DB_USER` / `DB_NAME` 为 `agent_worker`，`DB_PASSWORD` 取 `rdsAgentWorkerPassword`，init 迁移用 `rdsAgentWorkerUri`。变量名由应用决定，本文件只约定键名与来源。
+`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量：`DB_HOST` 是明文 writer endpoint（Secret 没有单独的 host 键），`DB_USER` / `DB_NAME` 为 `agent_worker`，`DB_PASSWORD` 取 `rdsAgentWorkerPassword`，init 迁移用 `rdsAgentWorkerUri`。0.0.10 起它同时是 account 的 gRPC 客户端（channel identity 等 activity），`ACCOUNT_SERVICE=account-headless:50050`、`ACCOUNT_SERVICE_TOKEN` 取 `grpcTokenFaaryAccount`。变量名由应用决定，本文件只约定键名与来源。
 
 ## `cloudflare/secrets`（1 个键）
 

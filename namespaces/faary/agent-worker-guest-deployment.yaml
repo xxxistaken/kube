@@ -1,0 +1,99 @@
+# agent-worker 的 guest worker（2026-12-04 随 0.0.10 新增）：轮询 Temporal 的 `guest`
+# 任务队列，跑 `GuestWorkflow`。bridge 对 uid=0 的入站消息按 identity_id 路由到
+# `guest-{identity_id}`，任务就落在本队列；没有这个 worker 时 workflow 只会排队不执行。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的五个业务进程共用，各自 command 不同。
+#
+# 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
+# init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
+# guest 会话的 user / database / storage 读写同样经 Temporal activity 回到 activities 队列。
+#
+# 前提：同命名空间存在 Secret `secrets`（本进程用键 aiClient / aiBase / aiKey /
+# aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
+# `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
+#
+# 不注入 USE_FACILITIES：游客 uid=0，facilities 的 developer 门控显式拒绝 uid<=0，
+# 打开开关也不会生效，反而会多出无用的配置依赖。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker-guest
+  labels:
+    app.kubernetes.io/name: agent-worker-guest
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: guest
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-worker-guest
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-worker-guest
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: guest
+    spec:
+      serviceAccountName: agent-worker
+      # guest 与 dispatcher 一样有 agent 逻辑：收到 SIGTERM 后还要把在跑的模型调用
+      # 收尾，默认 30s 容易在收尾途中被 SIGKILL。10 分钟只是 kubelet 等容器退出的
+      # 上限，应用侧仍要监听 SIGTERM、停止领取新任务并在时限内退出。
+      terminationGracePeriodSeconds: 600
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: guest
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.10
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - guest
+          env:
+            # 所有 agent-worker 共用的三项。
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            - name: S3_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+            # 日志级别固定为 INFO，五个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这五处。
+            - name: LOG_LEVEL
+              value: INFO
+            # 模型客户端类型：openai（默认）或 gemini，click 的 Choice 只接受这两个值。
+            # 值来自 Secret 键 aiClient；该键不存在时容器会停在
+            # CreateContainerConfigError，值非法时进程启动即退出。
+            - name: AI_CLIENT
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiClient
+            # 模型接入信息，来自 Secret 的 aiBase / aiKey / aiModel 三个键。
+            # AI_BASE 只在 AI_CLIENT=openai 时使用，gemini 忽略它。
+            - name: AI_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiBase
+            - name: AI_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiKey
+            - name: AI_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiModel
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

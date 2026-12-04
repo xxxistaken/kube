@@ -53,4 +53,4 @@ Status: implemented
 - 其中 8 个是明文凭据（`sendBlueApiKeySecret`、`sendBlueSigningSecret`、`whatsAppToken`、`whatsAppAppSecret`、`whatsAppVerifyToken`、`tiktokClientSecret`、`tiktokCredentialEncryptionKey`、`instagramAppSecret`）：能读该 Secret、或 `kubectl exec` 进挂了它的 Pod 的人都能拿到。仓库、文档、日志、Issue 都不得出现值。
 - 未做校验意味着用途描述（尤其 SendBlue 与 TikTok 的具体调用方式）只是按平台约定的推断；应用实际读取的键与平台侧配置才是权威，发现不一致时改文档而不是改 Secret 键名。
 - `instagramAppSecret` / `instagramConfigId` / `instagramRedirectUri` 三个键曾以 `instgram*` 短暂存在，现已修正为 `instagram*`；若旧日志、旧清单或旧对话里出现 `instgram*`，按历史拼写处理，不要反向改回。
-- 现有 Temporal、四个 worker 都不读这 16 个键，新增它们不影响已装组件。
+- 现有 Temporal、全部 agent-worker 进程都不读这 16 个键，新增它们不影响已装组件。

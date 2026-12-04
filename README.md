@@ -135,28 +135,31 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **入口**：仍由 Cloudflare Tunnel 的 Public Hostname 转发到 `website.faary.svc.cluster.local:8000`（远端管理，不在本仓库）；[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 的 podSelector 已把 `website` 纳入，规则与 `account` / `message` / `tools` 共用一份（`cloudflare` → `8000`、同命名空间 → `8000` / `50050`），所以 `website` 没有单独的 NetworkPolicy。
 - **apply**：`faary` 是线上单元，只由人确认后执行 `./namespaces/faary/apply.sh`。细节、备选方案与验证记录见 [note](.agents/notes/implemented/feature/2026-12-01-add-faary-website-service.md)。
 
-### `faary` 的业务 worker（agent-worker 四件套）
+### `faary` 的业务 worker（agent-worker 五件套）
 
-业务负载是 `xxxistaken-agent`（AI agent 运行时）的四个进程：同一镜像、不同入口的 Temporal worker 与消息接入。清单都在本目录，统一用 ServiceAccount `agent-worker`（集群侧维护，不在清单里）：
+业务负载是 `xxxistaken-agent`（AI agent 运行时）的五个进程：同一镜像、不同入口的 Temporal worker 与消息接入。清单都在本目录，统一用 ServiceAccount `agent-worker`（集群侧维护，不在清单里）：
 
 | Deployment | `command` | 作用 | 专属环境变量 |
 | --- | --- | --- | --- |
-| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN`、`FACILITIES_REDIS_HOST` |
+| `agent-worker-activities` | `activities` | `activities` 任务队列（misc / user / database / storage / subtask / tools / facilities / account activity） | `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`、`MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN`、`ACCOUNT_SERVICE` / `ACCOUNT_SERVICE_TOKEN`、`TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN`、`FACILITIES_REDIS_HOST` |
 | `agent-worker-dispatcher` | `dispatcher` | `dispatcher` 任务队列（`DispatcherWorkflow` + 模型调用） | `AI_CLIENT` / `AI_BASE` / `AI_KEY` / `AI_MODEL`、`USE_FACILITIES` |
+| `agent-worker-guest` | `guest` | `guest` 任务队列（`GuestWorkflow`，游客消息，模型调用） | `AI_CLIENT` / `AI_BASE` / `AI_KEY` / `AI_MODEL` |
 | `agent-worker-sub-task-demo` | `sub-task-demo` | `sub_task_demo` 任务队列（`SubTaskDemo`） | 无 |
 | `agent-bridge` | `bridge` | 消息接入：claim 消息、调用 activities 写 dispatch 历史、以 signal-with-start 启动 workflow | `MESSAGE_SERVICE` / `MESSAGE_SERVICE_TOKEN` |
 
 - **镜像**：`783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker`（当前 tag 与升级历史见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)），由 `xxxistaken-agent` 的 `worker.dockerfile` 构建，**有意不设 ENTRYPOINT**；因此每个 Deployment 用 `command` 指定入口（不要改成 `args`）。
 - **副本**：全部 `replicas: 1`（内部测试阶段），扩容只改这一行。
-- **优雅关闭（仅 dispatcher）**：`agent-worker-dispatcher` 的 Pod 模板设 `terminationGracePeriodSeconds: 600`（10 分钟；Kubernetes 默认 30s）。dispatcher 内部有 agent 逻辑，收到 SIGTERM 后要把在跑的任务收尾，默认 30s 会在中途被 SIGKILL。这个值只延长 kubelet 等待的上限：应用侧仍要监听 SIGTERM、停止领新任务并在时限内退出，超时后照样 SIGKILL；滚动更新、`kubectl delete pod`、节点 drain 遇到在跑任务时最多多等 10 分钟。其余三个 worker 仍是默认 30s。
-- **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`、`LOG_LEVEL=INFO`（2026-12-02 起统一为 INFO、四个进程一致，只注入主容器；init 迁移容器 `migrate` 不读它）。
-- **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连数据库（database activity 都注册在它上面），另外三个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration`（tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)；golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_WORKER_URI) up`，URI 取自 `secrets/rdsAgentWorkerUri`（用户与库都是 `agent_worker`）。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
+- **优雅关闭（dispatcher 与 guest）**：`agent-worker-dispatcher` 与 `agent-worker-guest` 的 Pod 模板设 `terminationGracePeriodSeconds: 600`（10 分钟；Kubernetes 默认 30s）。这两个进程内部都有 agent 逻辑，收到 SIGTERM 后要把在跑的任务收尾，默认 30s 会在中途被 SIGKILL。这个值只延长 kubelet 等待的上限：应用侧仍要监听 SIGTERM、停止领新任务并在时限内退出，超时后照样 SIGKILL；滚动更新、`kubectl delete pod`、节点 drain 遇到在跑任务时最多多等 10 分钟。activities / sub-task-demo / bridge 仍是默认 30s。
+- **公共环境变量**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`S3_BUCKET=agent-backup-783037964060-us-east-1-an`、`LOG_LEVEL=INFO`（2026-12-02 起统一为 INFO、五个进程一致，只注入主容器；init 迁移容器 `migrate` 不读它）。
+- **init 迁移（仅 activities）**：只有 `agent-worker-activities` 直接连数据库（database activity 都注册在它上面），其余四个进程不落库，因此只有它的 Pod 有 init 容器 `migrate`（0.0.2 起随 guest 会话更新 `agent_worker` schema）：镜像 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration`（tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)；golang-migrate v4.20.1，ENTRYPOINT 为 `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_WORKER_URI) up`，URI 取自 `secrets/rdsAgentWorkerUri`（用户与库都是 `agent_worker`）。activities 扩到多副本时并发启动由 PostgreSQL advisory lock 串行，迁移已是最新时是 no-op。
 - **数据库参数（仅 activities）**：`DB_USER=agent_worker`、`DB_NAME=agent_worker`、`DB_PASSWORD` 取自 `secrets/rdsAgentWorkerPassword`；`DB_HOST` 直接用明文 writer endpoint `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`（Secret 已没有单独的 host 键）。init 迁移用的 URI 是 `rdsAgentWorkerUri`。**`DB_SSL_MODE` 已于 2026-12-01 从主容器移除**（原值 `disable`），SSL 行为回到应用侧默认；init 迁移的 URI 自带 `sslmode` 查询参数，与本变量无关。
-- **无 Service / Ingress / 探针**：四个进程都只做出站连接（Temporal、Aurora、S3、消息服务），镜像也没有 HTTP 健康端口。
+- **无 Service / Ingress / 探针**：五个进程都只做出站连接（Temporal、Aurora、S3、message / account / tools 的 gRPC），镜像也没有 HTTP 健康端口。
 - **拉取权限**：ECR 是私有仓库，靠节点角色（EKS Auto Mode）拉取，清单里没有 `imagePullSecrets`。重新 push 同一 tag 后 `IfNotPresent` 不会重拉，需要 `kubectl -n faary rollout restart deploy/<name>`。
+- **`ACCOUNT_SERVICE=account-headless:50050`**（0.0.10 起）：随 `ACCOUNT_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 account 服务端 `GRPC_AUTH_TOKEN` 同键）一起注入 `agent-worker-activities`，供 channel identity 等 account activity 使用；地址同样是 headless Service + 显式端口，应用侧配 `round_robin`。
 - **`TOOLS_SERVICE=tools-headless:50050`**：2026-12-01 起随 `TOOLS_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 tools 服务端 `GRPC_AUTH_TOKEN` 同键）一起注入 `agent-worker-activities`，指向 tools 的 headless Service，形状与下面的 `MESSAGE_SERVICE` 一致。
 - **`MESSAGE_SERVICE=message-headless:50050`**：2026-12-01 起指向 message 的 headless Service（DNS 返回每个 Ready 的 message Pod，而不是 kube-proxy 的虚拟 IP），仍是「同命名空间服务名 + 显式端口」形式，只在 `faary` 命名空间内解析；消息服务在别的命名空间时要改成 FQDN（`<svc>.<ns>.svc.cluster.local:50050`）。引用它的 `agent-bridge` 与 `agent-worker-activities` 两个 Deployment 都显式带端口，并各带一个 `MESSAGE_SERVICE_TOKEN`（键见 [`SECRETS.md`](SECRETS.md)，与 message 服务端 `GRPC_AUTH_TOKEN` 同键）。要让请求真的摊到多个 message Pod，应用侧还要配 gRPC 的 `round_robin`（默认 `pick_first` 仍只连一个 Pod）。
 - **`FACILITIES_REDIS_HOST=valkey.facilities`**（2026-12-01）：固定值，注入 `agent-worker-activities`，指向 [`facilities` 单元](namespaces/facilities/valkey-deployment.yaml)里 Valkey 的 ClusterIP Service（0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置；地址只在 activities 这一处，2026-12-03 起 dispatcher 只注入 `USE_FACILITIES` 开关（见下一条），不注入地址）。这是唯一一处跨命名空间的地址：写成「Service.命名空间」，靠 Pod 里 `svc.cluster.local` 这个 DNS 搜索域解析成 `valkey.facilities.svc.cluster.local`（端口 6379）。清单里只有 host，端口由应用侧决定；该实例**无密码**（所以没有配套的密码变量）、**无持久化**，别放业务数据或凭据，重建后数据清空、需要重新写入。连通性上不需要改 NetworkPolicy：`faary` 的现有策略只限制入站，`facilities` 唯一的策略只选中 `site` 并放行 `cloudflare` → 3000，不涉及 Valkey。`facilities` 不是 `development` 单元，由人单独 apply，`faary` 的 apply 不会创建它。
+- **guest 消息（2026-12-04 起，镜像 0.0.10）**：bridge 对 `uid=0` 的入站消息不再走 dispatcher，而是按消息服务给出的 `identity_id` 路由到 `guest-{identity_id}` 的 `GuestWorkflow`，任务落在 `guest` 队列，由 `agent-worker-guest` 消费；缺 `identity_id`（`<=0`）的游客消息会被 bridge 记 error 后丢弃并释放 lease，不会退化成所有游客共享的 `guest-0`。guest 与 dispatcher 共用 `AI_*` 四个 Secret 键但各自建模型客户端；游客 `uid=0` 不是 developer，facilities 覆盖对 guest 不生效，因此不注入 `USE_FACILITIES`。
 - **`USE_FACILITIES=true`（仅 dispatcher，2026-12-03 起）**：固定值，打开 facilities 覆盖（dispatcher 指令、技能正文、developer 名单）。这个变量由 dispatcher worker 的 local activity `read_env` 读取，所以必须注入 dispatcher；但 facilities 的 Redis 地址只在 `agent-worker-activities`（`FACILITIES_REDIS_HOST`），dispatcher 不直连 Redis——配置读写是 activities 任务队列上的 activity。覆盖只对 developer 生效（还要 facilities 里 `config:developer-list` 命中 uid），普通用户仍用镜像内置内容；facilities 不可达时按未配置回退。
 
 应用与排障（**线上单元，只由人确认后执行**）：
@@ -167,9 +170,10 @@ kubectl diff -k namespaces/faary -n faary                          # 只读
 kubectl -n faary get pods -l app.kubernetes.io/part-of=agent-worker
 kubectl -n faary logs deploy/agent-worker-activities -c migrate    # 迁移日志
 kubectl -n faary logs deploy/agent-worker-activities -c activities
+kubectl -n faary logs deploy/agent-worker-guest
 ```
 
-细节、把迁移只挂在 activities 的 init 容器上的理由与备选方案见 [note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md)。
+细节、把迁移只挂在 activities 的 init 容器上的理由与备选方案见 [worker note](.agents/notes/implemented/feature/2026-11-30-add-faary-agent-worker-deployments.md)，guest worker 与 0.0.10 升级见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md)。
 
 ### `cloudflare` 单元：Temporal UI 的对外入口（Cloudflare Tunnel）
 

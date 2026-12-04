@@ -10,8 +10,8 @@
 
 | 单元 | 工作负载 / 位置 | 容器 | 镜像 | 当前 tag | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.9` | 四份清单同一镜像、不同 `command` 入口 |
-| `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.1` | golang-migrate v4.20.1，全仓库只此一处 |
+| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.10` | 五份清单同一镜像、不同 `command` 入口；0.0.10 起支持 guest 类型消息 |
+| `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.2` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 `agent_worker` schema |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.3` | 两处是同一镜像，必须一起改 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.6` | 两处是同一镜像，必须一起改 |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.2` | 两处是同一镜像，必须一起改 |
@@ -64,18 +64,21 @@
 | 2026-12-03 | `facilities` | `facilities/site` | `0.0.4` | `0.0.6` | 可编辑键从只有 dispatcher prompt 扩到 18 个（dispatcher system prompt、8 组 skill 的 description/instructions、developer list），并在保存前与写入前对登记了 zod schema 的键做格式校验；未登记 schema 的键仍按任意文本放行 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 | 2026-12-03 | `faary` | `faary/agent-worker` | `0.0.8` | `0.0.9` | dispatcher 增加 `AI_CLIENT`（Secret 键 `aiClient`，`openai` / `gemini`）与固定值 `USE_FACILITIES=true`，完成 facilities 对接；facilities 地址仍只在 `agent-worker-activities` 的 `FACILITIES_REDIS_HOST`，四个 Deployment 同一镜像一起升 | 见 [note](.agents/notes/implemented/feature/2026-12-03-enable-facilities-and-ai-client-for-dispatcher.md) |
 | 2026-12-04 | `facilities` | `facilities/site` | `0.0.6` | `0.0.7` | 可编辑键白名单新增 `override:guest-instructions`（游客对话 system prompt），总数到 19；该键未登记 zod schema，按任意文本放行 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
+| 2026-12-04 | `faary` | `faary/agent-worker` | `0.0.9` | `0.0.10` | 支持 guest 类型消息：bridge 对 uid=0 的入站消息按 `identity_id` 路由到 `guest-{identity_id}` 与 `guest` 任务队列；新增 `agent-worker-guest` Deployment 承载 `GuestWorkflow`，activities 新增 `ACCOUNT_SERVICE` / `ACCOUNT_SERVICE_TOKEN`。五份清单同一镜像一起升，需与 migration 0.0.2 同轮发布 | 见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md) |
+| 2026-12-04 | `faary` | `faary/agent-worker-migration` | `0.0.1` | `0.0.2` | 更新 `agent_worker` 数据库 schema（guest 会话所需变更）；与 worker 0.0.10 同轮发布，由 activities 的 init 容器 `migrate ... up` 在 worker 启动前应用 | 见 [guest note](.agents/notes/implemented/feature/2026-12-04-add-faary-agent-worker-guest.md) |
 
 ## 记录规则
 
 - **改 tag 必须同时更新本文件**：在「当前版本」改对应行，并在「更新历史」追加一行。只改一处会在下一次升级时误导人。
-- **同一镜像的所有出现一起改**：`account` / `message` / `tools` 的 init 容器与主容器同镜像；`agent-worker` 出现在四个 Deployment 里。只改一处会让同一 Pod 跑两个 tag，或让不同进程版本漂移。
-- **init 迁移镜像独立记录**：`agent-worker-migration` 与 `agent-worker` 是两个仓库、两套 tag，不要因为主镜像升级就顺手改它。
+- **同一镜像的所有出现一起改**：`account` / `message` / `tools` 的 init 容器与主容器同镜像；`agent-worker` 出现在五个 Deployment 里。只改一处会让同一 Pod 跑两个 tag，或让不同进程版本漂移。
+- **init 迁移镜像独立记录**：`agent-worker-migration` 与 `agent-worker` 是两个仓库、两套 tag；只有 schema 需要随版本更新时才同轮改（例如 2026-12-04 的 guest 支持），其余情况不要因为主镜像升级就顺手改它。
 - **第三方镜像与 chart pin 同样记录**：`postgres` / `valkey` / `cloudflared` 与 Temporal 的 chart、UI tag 都在本文件里，不只记录 ECR 业务镜像。
 - **原因写在提交信息里**：以后从本文件查不到原因时记「未记录」，不要凭版本号反推。
 - **历史只追加**：写错了追加一条更正行，不改旧行；「当前版本」始终反映清单与 values 的现状。
 
 ## 操作注意
 
+- **worker 与迁移同轮升级时先看迁移日志**：`apply` 后 activities 的 init 会先跑 `migrate ... up`；在它成功前 activities 不会 Ready，DB 相关 activity 也会失败。`migrate` 只 `up`，回退 worker 不会回退 schema。
 - **`imagePullPolicy` 是 `IfNotPresent`，tag 可变**：重新 push 同名 tag 后 Pod 不会重拉，要 `kubectl -n <ns> rollout restart deploy/<name>`；正式发布优先发新 tag，不要覆盖旧 tag。
 - **tag 不是 digest**：目前没有用 `@sha256:` 固定内容；需要可复现时再另立决策。
 - **升级 `postgres` 要核对大版本**：大版本升级（如 17 → 18）不能只换 image 复用旧 PVC，要走 `pg_upgrade` 或 dump/restore；18 的 PGDATA 路径也与旧镜像不同，先看镜像与升级说明再动。
