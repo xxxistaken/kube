@@ -10,8 +10,8 @@
 
 | 单元 | 工作负载 / 位置 | 容器 | 镜像 | 当前 tag | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.13` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖，0.0.12 修正 think 覆盖的 JSON 字符串解析，0.0.13 修正 `create_chat_options` activity 未声明 async |
-| `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.2` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 `agent_worker` schema |
+| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.14` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖，0.0.12 修正 think 覆盖的 JSON 字符串解析，0.0.13 修正 `create_chat_options` activity 未声明 async，0.0.14 增加 trigger 唤醒并把 OAuth 完成事件接进对话（bridge 轮询 tools 事件） |
+| `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.3` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 guest 会话 schema，0.0.3 增加 `trigger_message` 与登录用户 dispatch history 的 uid 唯一索引 |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.3 升来 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.7` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.6 升来，同轮新增 `DEV_RESET_COMMAND_ENABLED=true` |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.2 升来，同轮新增 FastMoss 接入（`FASTMOSS_API_KEY` / `FASTMOSS_CACHE_TTL`） |
@@ -74,6 +74,8 @@
 | 2026-12-04 | `faary` | `faary/message` | `0.0.6` | `0.0.7` | 未记录（提交信息只写 bump 与新增 FastMoss / dev-reset 环境变量；同轮清单新增 `DEV_RESET_COMMAND_ENABLED=true`，是否与镜像强绑定未确认） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
 | 2026-12-04 | `faary` | `faary/tools` | `0.0.2` | `0.0.4` | 未记录（提交信息只写 bump 与 FastMoss / dev-reset；同轮清单新增 `FASTMOSS_API_KEY` / `FASTMOSS_CACHE_TTL=1m`，FastMoss 接入是否从 0.0.4 起生效未确认） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
 | 2026-12-04 | `faary` | `faary/website` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump，未说明 website 的具体变更） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
+| 2026-12-06 | `faary` | `faary/agent-worker` | `0.0.13` | `0.0.14` | 支持 trigger 唤醒：workflow 读取 `trigger_message` 并在模型消费后标记已读；bridge 新增 tools 事件循环，轮询 `ClaimOAuthCompletionEvent`，把 OAuth 完成事件写成 trigger 后以 `trigger` 信号唤醒 `dispatch-{uid}`。清单只换 tag 并给 bridge 新增 `TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN`；五份清单同一镜像，一起升 | 见 [note](.agents/notes/implemented/feature/2026-12-06-add-faary-agent-worker-trigger-oauth.md) |
+| 2026-12-06 | `faary` | `faary/agent-worker-migration` | `0.0.2` | `0.0.3` | 在 guest schema 之后追加 `trigger_message`（OAuth 完成事件唤醒 agent）与登录用户 dispatch history 的 `(uid, message_id) where uid > 0` 唯一索引；与 worker 0.0.14 同轮发布，由 activities 的 init 容器 `migrate ... up` 在 worker 启动前应用 | 见 [note](.agents/notes/implemented/feature/2026-12-06-add-faary-agent-worker-trigger-oauth.md) |
 
 ## 记录规则
 

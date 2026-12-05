@@ -10,7 +10,9 @@
 #     继续走虚拟 IP；`message` 调 account 自 2026-12-01 起改用
 #     `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`（headless + round_robin）；
 #   - `agent-worker-activities` / `agent-bridge` 的 `MESSAGE_SERVICE` 已改为
-#     `message-headless:50050`，新的调用方需要 Pod 粒度连接时用 `<svc>-headless:50050`。
+#     `message-headless:50050`，新的调用方需要 Pod 粒度连接时用 `<svc>-headless:50050`；
+#   - `TOOLS_SERVICE` 同样走 headless：`agent-worker-activities` 自 2026-12-01 起、
+#     `agent-bridge` 自 2026-12-06 起（OAuth 完成事件轮询）都指向 `tools-headless:50050`。
 # 端口与常规 Service 一致（http 8000、grpc 50050），targetPort 按容器端口名引用。
 apiVersion: v1
 kind: Service

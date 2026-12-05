@@ -78,10 +78,10 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | --- | --- | --- | --- |
 | `grpcTokenFaaryAccount` | 调 `account` 的 gRPC token | 是 | `account` 服务端校验 → `GRPC_AUTH_TOKEN`；`message` 客户端 → `GRPC_CLIENT_TOKEN`；`agent-worker-activities` → `ACCOUNT_SERVICE_TOKEN`；`website` 客户端 → `ACCOUNT_GRPC_TOKEN` |
 | `grpcTokenFaaryMessage` | 调 `message` 的 gRPC token | 是 | `message` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `MESSAGE_SERVICE_TOKEN`；`website` 客户端 → `MESSAGE_GRPC_TOKEN` |
-| `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` → `TOOLS_SERVICE_TOKEN` |
+| `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `TOOLS_SERVICE_TOKEN` |
 
 - 三个 `migrate` init 容器不注入这些 token（只连数据库）。
-- 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools` 与 `agent-worker-activities`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
+- 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools`、`agent-worker-activities` 与 `agent-bridge`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
 - `website` 只做客户端：它持有 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` 两个 token（注入为 `ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`），不注入 `grpcTokenFaaryTools`（到 `tools` 走内部 HTTP `http://tools:8000`）；`brain` 尚未上线，清单里也还没有 `grpcTokenFaaryBrain`。
 
 ### `account` 哈希密钥（1）
