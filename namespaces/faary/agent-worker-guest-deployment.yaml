@@ -21,6 +21,15 @@
 # 镜像内置指令；每轮多一次本地 read_env 判定。地址仍只在 agent-worker-activities
 # 的 FACILITIES_REDIS_HOST，guest 不直连 Redis。
 #
+# guest onboarding handoff（0.0.18 起）：游客注册/绑定成功后不再由 guest 给用户发确认，
+# 而是先静默跑一轮内部 (!handoff) 生成交接摘要，再写一条 target=dispatcher 的
+# trigger_message（event_type: guest.onboarding_handoff）并 signal-with-start 唤醒
+# dispatch-{uid}；随后把 guest session 的 S3 对象改名备份（session/<workflow_id>.json
+# → .backup.<UTC 时间戳>），避免用户注销后重新注册时读回旧对话。该链路要求
+# dispatcher 同版本（它在下一轮先读 trigger 再回复），且通用桶的 rename 是
+# copy + delete——SA `agent-worker` 的 IAM 策略已于 2026-12-07 补上
+# s3:DeleteObject / s3:DeleteObjectVersion（IAM 由人在集群外维护，不在本清单）。
+#
 # 思考深度（0.0.11 起）：THINK_LEVEL 是 worker 默认值，facilities 的
 # override:guest-think 优先于它；映射与取值见下面环境变量的注释。
 apiVersion: apps/v1
@@ -54,7 +63,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: guest
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.17
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.18
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

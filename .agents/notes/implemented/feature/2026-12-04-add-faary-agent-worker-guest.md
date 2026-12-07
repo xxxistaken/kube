@@ -26,6 +26,10 @@ Status: implemented
 - guest 不注入 `FACILITIES_REDIS_HOST`：facilities 地址仍只属于 activities。0.0.10 时 guest 也不注入 `USE_FACILITIES`（游客 `uid=0`，`check_is_developer` 显式拒绝 `uid <= 0`，指令 / skill 覆盖本来就不会生效）；0.0.11 起改为注入 `USE_FACILITIES=true`，打开 workflow 级的 `override:guest-think`；0.0.17 起同一开关也放行 `override:guest-instructions`（内容覆盖取消 developer 门控，对所有游客生效，见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）。理由与边界见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)。
 - guest 不挂 Service / Ingress / 探针，与其它 worker 一致；S3 读写走 ServiceAccount `agent-worker` 的 EKS Pod Identity。
 
+## guest onboarding handoff（0.0.18 起）
+
+0.0.18 起 guest 的收尾不再由 guest 给用户发确认：注册/绑定成功后 workflow 静默跑一轮 `(!handoff)` 生成交接摘要，写一条 `target=dispatcher` 的 `trigger_message`（`event_type: guest.onboarding_handoff`）并 signal `dispatch-{uid}`，随后把 guest session 的 S3 对象改名备份。部署侧影响：五份 Deployment 只换 tag，无新环境变量、无 migration；通用桶的 rename 是 copy + delete，SA `agent-worker` 的 `s3:DeleteObject` / `s3:DeleteObjectVersion` 已于 2026-12-07 补入角色（[SA note](../architecture/2026-11-30-add-faary-agent-worker-service-account.md) 记录的原策略只有 List / Get / Put）。发布顺序、在途 workflow 处理与未覆盖的纯 `FAARY-...` 路径见 [handoff note](2026-12-07-add-faary-agent-worker-guest-handoff.md)。
+
 ## 迁移与版本顺序
 
 - migration 0.0.2 更新 `agent_worker` schema；应用侧 guest note 记录的关键变更是 migration 00002 的 `identity_id` / bigint 调整。它仍是 golang-migrate `up`，没有 down 路径，升级前要按不可回滚对待。
@@ -69,5 +73,10 @@ Status: implemented
 - guest 与 dispatcher 共用 `aiClient` / `aiBase` / `aiKey` / `aiModel`：轮换任一键要同时重启两个 Deployment；缺 `aiClient` 会让两个 Pod 都停在 `CreateContainerConfigError`。
 - activities 新增对 account gRPC 的依赖：`ACCOUNT_SERVICE_TOKEN` 轮换时要同时重启 account 与 activities；NetworkPolicy 已放行同命名空间 50050，无需改策略。
 - migration 0.0.2 不可回滚；回退 worker 版本不会回退 schema，回退前要确认旧版本能读新 schema（新增列/扩类型通常可读，但本次未验证）。
-- 游客链路仍受应用侧施工状态限制：`GuestContext` 的工具与 `guest_instructions.md` 尚未定稿，部署就绪不等于端到端可用；排障先看 `kubectl -n faary logs deploy/agent-worker-guest` 与 Temporal workflow history，再看 message 侧是否提供了 `identity_id`。
+- 游客链路在 0.0.10 时仍受应用侧施工状态限制（`GuestContext` 的工具与 `guest_instructions.md` 尚未定稿）；0.0.18 起注册成功会 handoff 到主对话，但 handoff 尚未在真实集群 + 账号服务上联调，部署就绪仍不等于端到端可用。排障先看 `kubectl -n faary logs deploy/agent-worker-guest`（handoff 失败记 error）与 Temporal workflow history，再看 message 侧是否提供了 `identity_id`。
 - `faary` 仍是线上单元，按应用边界只由人确认后 apply；本 note 与清单都不进入自动流程。
+
+## Related
+
+- [agent-worker 0.0.18：游客注册成功后向主对话 handoff](2026-12-07-add-faary-agent-worker-guest-handoff.md)
+- [思考深度 THINK_LEVEL 与 0.0.11–0.0.13 升级](2026-12-04-add-faary-agent-worker-think-level.md)

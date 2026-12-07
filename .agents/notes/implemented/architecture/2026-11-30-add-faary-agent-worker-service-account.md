@@ -35,6 +35,8 @@ Status: implemented
 
 4. **共用而不是按 worker 拆分**：这批 worker 权限集合相同，共用一个 SA 让 CloudTrail 的 `assumed-role/AgentWorker` 事件集中在一处；某个 worker 需要不同权限时再拆 SA + 角色。
 
+**0.0.18 起的删除权限（2026-12-07）**：worker 0.0.18 的 guest handoff 会把 guest session 对象改名备份。`agent-backup-783037964060-us-east-1-an` 是通用桶（名字不以 `--x-s3` 结尾），`S3StorageDriver.rename` 走 `CopyObject` + `DeleteObject`，因此同一个 `AgentWorker` 角色策略还必须包含作用在 `arn:aws:s3:::.../*` 上的 `s3:DeleteObject`（桶开版本控制时，删除旧版本还需要 `s3:DeleteObjectVersion`）。这两项已于 2026-12-07 补入角色策略（用户确认）；本仓库仍不管理 IAM，后续换角色或重建时要一并保留（见 [handoff note](../feature/2026-12-07-add-faary-agent-worker-guest-handoff.md)）。
+
 ## Verification
 
 2026-11-30：
