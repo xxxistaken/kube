@@ -15,7 +15,7 @@
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.3 升来 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.7` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.6 升来，同轮新增 `DEV_RESET_COMMAND_ENABLED=true` |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来（新增数据表、SMTP 邮件、R2 与 Gotenberg 接入） |
-| `faary` | `website` | 主容器 | `faary/website` | `0.0.5` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-07 与 `tools` 0.0.5 对齐升级并接入 Gotenberg |
+| `faary` | `website` | 主容器 | `faary/website` | `0.0.6` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-07 升至 0.0.6 |
 | `faary` | `gotenberg` | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务，仅 `faary` 内部 `:3000` 访问，供 `tools` / `website` 使用 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
 | `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
@@ -80,6 +80,7 @@
 | 2026-12-07 | `faary` | `faary/tools` | `0.0.4` | `0.0.5` | tools 新增数据表（随镜像内 `migrate` init 容器自动迁移），并新增 SMTP 邮件、Cloudflare R2 与 Gotenberg 配置 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
 | 2026-12-07 | `faary` | `faary/website` | `0.0.3` | `0.0.5` | 与 `tools` `0.0.5` 对齐升级，并注入 `GOTENBERG_URL` | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
 | 2026-12-07 | `faary` | `gotenberg/gotenberg` | — | `8` | 新增独立无状态 Gotenberg 文档渲染服务（Deployment + ClusterIP Service `:3000`），供 `tools` 与 `website` 通过 `GOTENBERG_URL=http://gotenberg:3000` 调用 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
+| 2026-12-07 | `faary` | `faary/website` | `0.0.5` | `0.0.6` | 未记录（用户要求升级到 `0.0.6`） | 本次变更 |
 
 ## 记录规则
 
