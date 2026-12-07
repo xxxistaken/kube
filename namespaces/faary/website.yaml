@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: website
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.3
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -60,6 +60,8 @@ spec:
             # 后续上线 brain 后再启用 BRAIN_GRPC_ADDR=dns:///brain-headless:50050 与 BRAIN_GRPC_TOKEN。
             - name: TOOLS_HTTP_ADDR
               value: tools:8000
+            - name: GOTENBERG_URL
+              value: "http://gotenberg:3000"
           readinessProbe:
             httpGet:
               path: /healthz

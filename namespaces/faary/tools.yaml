@@ -34,7 +34,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.4
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.5
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -59,7 +59,7 @@ spec:
                 - ALL
       containers:
         - name: tools
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.4
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -176,6 +176,37 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: instagramConfigId
+            # 邮件发送（Resend / SMTP）
+            - name: RESEND_API_KEY
+              value: ""
+            - name: SMTP_HOST
+              value: "smtp.qq.com"
+            - name: SMTP_PORT
+              value: "465"
+            - name: SMTP_USERNAME
+              value: "moerabbit@foxmail.com"
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: smtpPassword
+            - name: EMAIL_FROM
+              value: "Faary <moerabbit@foxmail.com>"
+            # Cloudflare R2 对象存储
+            - name: R2_ACCESS_KEY_ID
+              value: "2e4ed69930e81666c95455a390bc6e55"
+            - name: R2_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: r2SecretAccessKey
+            - name: R2_ACCOUNT_ID
+              value: "9a9f01379a0fb9466d1fca2b9f26b3c3"
+            - name: R2_BUCKET
+              value: "faary"
+            # Gotenberg 文档渲染器（同命名空间独立无状态服务）
+            - name: GOTENBERG_URL
+              value: "http://gotenberg:3000"
           readinessProbe:
             httpGet:
               path: /readyz

@@ -8,13 +8,13 @@ Secret 的值只存在于集群：仓库、文档、日志与 Issue 都不保存
 
 | 命名空间 | Secret | 键数 | 维护方（非本 repo） | 值的来源 |
 | --- | --- | --- | --- | --- |
-| `faary` | `secrets` | 31 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
+| `faary` | `secrets` | 33 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
 | `cloudflare` | `secrets` | 1 | 人，在集群侧写入 | Cloudflare Zero Trust 控制台生成 |
 | `development` | `secrets` | 2 | 人，在本地开发集群写入 | 本地开发自行决定 |
 
 三个 Secret 都不出现在 `kustomization.yaml` 里：`apply.sh` 不创建、不更新、不删除它们，它们也不在 `prune_allowlist` 里，`--list-prune` 不会报告它们。
 
-`faary` 的 31 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
+`faary` 的 33 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
 
 ## 通用约定
 
@@ -37,9 +37,9 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
   | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
 ```
 
-## `faary/secrets`（31 个键）
+## `faary/secrets`（33 个键）
 
-线上业务的全部凭据，分五组：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 17。
+线上业务的全部凭据，分五组：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 19。
 
 ### 数据库（6）
 
@@ -90,9 +90,9 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | --- | --- | --- | --- |
 | `faaryAccountCodeHashKey` | `account` 计算验证码等凭据哈希用的密钥，`APP_ENV=production` 下必填 | 是 | `account` → `CODE_HASH_KEY` |
 
-### 第三方集成（17）
+### 第三方集成（19）
 
-SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。
+SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Cloudflare R2 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -113,6 +113,8 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个。
 | `instagramConfigId` | Instagram 登录/嵌入的配置 ID（OAuth `config_id`） | 否 | 仅 `tools` → `INSTAGRAM_CONFIG_ID` |
 | `instagramRedirectUri` | OAuth 回调地址，必须与平台后台登记的完全一致 | 否 | 仅 `tools` → `INSTAGRAM_REDIRECT_URI` |
 | `fastmossApiKey` | FastMoss 开放平台（TikTok 电商数据）的 API key | 是 | 仅 `tools` → `FASTMOSS_API_KEY` |
+| `smtpPassword` | SMTP 发信密码/授权码 | 是 | 仅 `tools` → `SMTP_PASSWORD` |
+| `r2SecretAccessKey` | Cloudflare R2 对象存储的 Secret Access Key，与 `R2_ACCESS_KEY_ID` 成对 | 是 | 仅 `tools` → `R2_SECRET_ACCESS_KEY` |
 
 - **键名是 `instagram*`**：`instagramAppSecret` / `instagramConfigId` / `instagramRedirectUri` 线上最初录入时少打了一个 `a`（`instgram*`），2026-11-30 已在 Secret 里修正；`instagramAppId` 拼写一直正确。代码与清单按 `instagram*` 读取，旧日志里的 `instgram*` 只是历史残留，不要照抄。
 - **前缀即平台**：`sendBlue*` 对应 SendBlue，`whatsApp*` 对应 WhatsApp Cloud API（注意驼峰是 `whatsApp`），`tiktok*` 对应 TikTok，`instagram*` 对应 Instagram，`fastmoss*` 对应 FastMoss（TikTok 电商数据）。同一平台的键一起轮换、一起核对。
@@ -174,11 +176,12 @@ env:
 | 2026-11-30 | `faary/secrets` | 新增 `faaryAccountCodeHashKey` | `account` 的验证码哈希密钥 | `95c1fd7` |
 | 2026-12-03 | `faary/secrets` | 新增 `aiClient` | dispatcher 按 `openai` / `gemini` 选择 chat client（注入 `AI_CLIENT`） | 见 [note](.agents/notes/implemented/feature/2026-12-03-enable-facilities-and-ai-client-for-dispatcher.md) |
 | 2026-12-04 | `faary/secrets` | 新增 `fastmossApiKey` | `tools` 接入 FastMoss 开放平台（TikTok 电商数据），注入 `FASTMOSS_API_KEY`；`FASTMOSS_CACHE_TTL=1m` 是清单固定值 | 见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
+| 2026-12-07 | `faary/secrets` | 新增 `smtpPassword` / `r2SecretAccessKey` | `tools` 新增邮件发送（SMTP）与 Cloudflare R2 对象存储凭据 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
 
 ## 轮换与排障
 
 - **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
 - **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；四个业务 URI 各自独立轮换。
 - **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
-- **确认键数**：`faary/secrets` 登记 31 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **确认键数**：`faary/secrets` 登记 33 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
 - **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。

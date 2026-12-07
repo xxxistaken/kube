@@ -14,8 +14,9 @@
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.3` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 guest 会话 schema，0.0.3 增加 `trigger_message` 与登录用户 dispatch history 的 uid 唯一索引 |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.3 升来 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.7` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.6 升来，同轮新增 `DEV_RESET_COMMAND_ENABLED=true` |
-| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.2 升来，同轮新增 FastMoss 接入（`FASTMOSS_API_KEY` / `FASTMOSS_CACHE_TTL`） |
-| `faary` | `website` | 主容器 | `faary/website` | `0.0.3` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-04 由 0.0.2 升来 |
+| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来（新增数据表、SMTP 邮件、R2 与 Gotenberg 接入） |
+| `faary` | `website` | 主容器 | `faary/website` | `0.0.5` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-07 与 `tools` 0.0.5 对齐升级并接入 Gotenberg |
+| `faary` | `gotenberg` | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务，仅 `faary` 内部 `:3000` 访问，供 `tools` / `website` 使用 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
 | `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
 | `development` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | 同上，本地集群 |
@@ -76,6 +77,9 @@
 | 2026-12-04 | `faary` | `faary/website` | `0.0.2` | `0.0.3` | 未记录（提交信息只写 bump，未说明 website 的具体变更） | 上游 commit `03c2814`，见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
 | 2026-12-06 | `faary` | `faary/agent-worker` | `0.0.13` | `0.0.14` | 支持 trigger 唤醒：workflow 读取 `trigger_message` 并在模型消费后标记已读；bridge 新增 tools 事件循环，轮询 `ClaimOAuthCompletionEvent`，把 OAuth 完成事件写成 trigger 后以 `trigger` 信号唤醒 `dispatch-{uid}`。清单只换 tag 并给 bridge 新增 `TOOLS_SERVICE` / `TOOLS_SERVICE_TOKEN`；五份清单同一镜像，一起升 | 见 [note](.agents/notes/implemented/feature/2026-12-06-add-faary-agent-worker-trigger-oauth.md) |
 | 2026-12-06 | `faary` | `faary/agent-worker-migration` | `0.0.2` | `0.0.3` | 在 guest schema 之后追加 `trigger_message`（OAuth 完成事件唤醒 agent）与登录用户 dispatch history 的 `(uid, message_id) where uid > 0` 唯一索引；与 worker 0.0.14 同轮发布，由 activities 的 init 容器 `migrate ... up` 在 worker 启动前应用 | 见 [note](.agents/notes/implemented/feature/2026-12-06-add-faary-agent-worker-trigger-oauth.md) |
+| 2026-12-07 | `faary` | `faary/tools` | `0.0.4` | `0.0.5` | tools 新增数据表（随镜像内 `migrate` init 容器自动迁移），并新增 SMTP 邮件、Cloudflare R2 与 Gotenberg 配置 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
+| 2026-12-07 | `faary` | `faary/website` | `0.0.3` | `0.0.5` | 与 `tools` `0.0.5` 对齐升级，并注入 `GOTENBERG_URL` | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
+| 2026-12-07 | `faary` | `gotenberg/gotenberg` | — | `8` | 新增独立无状态 Gotenberg 文档渲染服务（Deployment + ClusterIP Service `:3000`），供 `tools` 与 `website` 通过 `GOTENBERG_URL=http://gotenberg:3000` 调用 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
 
 ## 记录规则
 
