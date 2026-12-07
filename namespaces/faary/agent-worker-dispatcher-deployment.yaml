@@ -11,12 +11,14 @@
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
 # facilities 对接（0.0.9 起）：本进程注入 USE_FACILITIES=true 打开 facilities 覆盖
-# （dispatcher 指令、技能正文、developer 名单），但**不直连 Redis**——facilities 的
+# （dispatcher 指令、技能正文、思考深度），但**不直连 Redis**——facilities 的
 # 读写是 activities 任务队列上的 activity，地址只在 agent-worker-activities 的
-# FACILITIES_REDIS_HOST。指令 / 技能 / 名单覆盖只对 developer 生效（USE_FACILITIES
-# 为真且 uid 在 facilities config:developer-list 中），普通用户仍用镜像内置内容；
-# 0.0.11 起同一个开关还是 override:dispatcher-think 的门控，该覆盖作用于整个
-# workflow、不检查 developer。
+# FACILITIES_REDIS_HOST。0.0.17 起内容覆盖只受这个开关控制、对**所有**会话生效
+# （0.0.16 及以前还要求 uid 在 facilities config:developer-list 中，普通用户用
+# 镜像内置内容）；0.0.11 起同一个开关还是 override:dispatcher-think 的门控，该
+# 覆盖作用于整个 workflow。两处都不再查 developer，config:developer-list 现在只
+# 决定是否在回复末尾追加 Temporal run 链接。因此这些 override 键在生产即线上
+# prompt，误写会影响全部会话（含游客）。
 #
 # 思考深度（0.0.11 起）：本进程注入 THINK_LEVEL 作为 worker 默认值，facilities 的
 # override:dispatcher-think 优先于它；映射与取值见下面环境变量的注释。
@@ -51,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.16
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.17
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -101,12 +103,13 @@ spec:
             - name: THINK_LEVEL
               value: "high"
             # 打开 facilities 覆盖。
-            # - 0.0.9 起：dispatcher 指令、技能正文、developer 名单，只对 developer
-            #   生效（还要求 facilities config:developer-list 命中 uid），普通用户仍用
-            #   镜像内置内容。
+            # - 0.0.9 起：dispatcher 指令、技能正文；0.0.17 起对**所有**会话生效
+            #   （0.0.16 及以前要求 facilities config:developer-list 命中 uid，
+            #   普通用户用镜像内置内容）。
             # - 0.0.11 起：同一个开关也是 override:dispatcher-think 的门控；该覆盖
-            #   作用于整个 workflow、不检查 developer，facilities 不可达时回退
-            #   THINK_LEVEL。
+            #   作用于整个 workflow，facilities 不可达时回退 THINK_LEVEL。
+            # - 0.0.17 起：config:developer-list 只决定是否在最终回复末尾追加
+            #   Temporal run 链接，不再门控上述内容；override 键在生产即线上 prompt。
             # 这个变量由 dispatcher worker 的 local activity read_env 读取，所以必须
             # 注入本进程；facilities 的 Redis 地址在 activities，不在这里。
             - name: USE_FACILITIES

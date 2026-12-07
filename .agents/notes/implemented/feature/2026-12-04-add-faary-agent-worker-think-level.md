@@ -21,9 +21,9 @@ Status: implemented
 
 ## 为什么 guest 现在要开 USE_FACILITIES
 
-- 0.0.10 及以前 guest 不注入 `USE_FACILITIES`：游客 `uid=0` 被 `check_is_developer` 显式拒绝，facilities 的指令 / skill 覆盖对游客永远不会生效。
+- 0.0.10 及以前 guest 不注入 `USE_FACILITIES`：游客 `uid=0` 被 `check_is_developer` 显式拒绝，facilities 的指令 / skill 覆盖对游客永远不会生效。该内容门控在 0.0.17 被取消（见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)），下面这条结论仅对 0.0.10–0.0.16 成立。
 - 0.0.11 的 think 覆盖走另一条路径：`InboundWorkflow.create_chat_options` 只用 `check_use_facilities()` 做门控，不查 developer；不开 `USE_FACILITIES` 就读不到 `override:guest-think`。
-- 打开开关不会让游客拿到其它覆盖：`FacilitiesInstructionProvider` 与 skill 提供方仍要求 developer，guest workflow 也没有 skills provider。代价是每轮多一次本地 `read_env` 判定，facilities 不可达时回退内置值 / `THINK_LEVEL`。
+- 0.0.11–0.0.16 时打开开关不会让游客拿到其它覆盖：`FacilitiesInstructionProvider` 与 skill 提供方仍要求 developer，guest workflow 也没有 skills provider。0.0.17 起内容覆盖取消 developer 门控，`override:guest-instructions` 对游客同样生效，技能覆盖仍只在 dispatcher 侧存在。代价是每轮多一次本地 `read_env` 判定，facilities 不可达时回退内置值 / `THINK_LEVEL`。
 
 ## think level 的取值与映射（0.0.11）
 
@@ -85,4 +85,5 @@ Status: implemented
 - [dispatcher facilities 与 AI_CLIENT note](2026-12-03-enable-facilities-and-ai-client-for-dispatcher.md)
 - [guest note](2026-12-04-add-faary-agent-worker-guest.md)
 - [facilities site note](2026-12-02-add-facilities-site.md)
+- [facilities 内容覆盖对所有会话生效（0.0.17）](../architecture/2026-12-07-faary-facilities-content-override-global.md)
 - 应用仓库：`2026-12-04-think-level-chat-options`

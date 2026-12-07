@@ -13,11 +13,13 @@
 # aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
-# facilities（0.0.11 起）：注入 USE_FACILITIES=true，但它只打开 override:guest-think
-# （workflow 级思考深度覆盖，不检查 developer）。guest 指令 / skill 覆盖仍要求
-# developer，游客 uid=0 被 check_is_developer 拒绝，所以打开开关不会让游客拿到其它
-# 覆盖；代价只是每轮多一次本地 read_env 判定，facilities 不可达时回退 THINK_LEVEL。
-# 地址仍只在 agent-worker-activities 的 FACILITIES_REDIS_HOST，guest 不直连 Redis。
+# facilities（0.0.11 起）：注入 USE_FACILITIES=true，打开 override:guest-think
+# （workflow 级思考深度覆盖）；0.0.17 起同一开关也是 guest 指令
+# （override:guest-instructions）的唯一门控，对游客（uid=0）同样生效——0.0.16 及
+# 以前内容覆盖要求 developer，游客永远拿不到。guest 没有 skills provider，所以
+# override:skill-* 在 guest 侧本来就不生效。facilities 不可达时回退 THINK_LEVEL /
+# 镜像内置指令；每轮多一次本地 read_env 判定。地址仍只在 agent-worker-activities
+# 的 FACILITIES_REDIS_HOST，guest 不直连 Redis。
 #
 # 思考深度（0.0.11 起）：THINK_LEVEL 是 worker 默认值，facilities 的
 # override:guest-think 优先于它；映射与取值见下面环境变量的注释。
@@ -52,7 +54,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: guest
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.16
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.17
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -101,8 +103,9 @@ spec:
             # 改完要重新 apply 触发滚动，已有 workflow run 不受影响。
             - name: THINK_LEVEL
               value: "high"
-            # 打开 facilities 覆盖：guest 只用到 override:guest-think（不查 developer），
-            # 指令 / skill 覆盖仍被 developer 门控挡掉，理由见文件头部注释。
+            # 打开 facilities 覆盖：override:guest-think（workflow 级思考深度）与
+            # 0.0.17 起的 override:guest-instructions（游客指令，对所有游客生效）；
+            # 两者都不查 developer，理由与边界见文件头部注释。
             - name: USE_FACILITIES
               value: "true"
           resources:

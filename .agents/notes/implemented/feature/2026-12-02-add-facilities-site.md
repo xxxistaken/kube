@@ -52,6 +52,7 @@ Status: implemented
 - `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
 - 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
 - 站点能改写白名单里的 21 个键（dispatcher prompt / think、guest prompt / think、8 组 skill 覆盖、developer list），而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
+- 2026-12-07 起 `faary` 的 worker 0.0.17 让 content override 键（dispatcher / guest 指令、8 组 skill 覆盖）对**所有**会话生效、不再要求 `config:developer-list`（见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）：在站点上保存这些键等于改线上 prompt，影响包括匿名游客在内的全部会话；`config:developer-list` 现在只决定是否追加 Temporal run 链接。
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
 - `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
@@ -83,3 +84,4 @@ Status: implemented
 - 应用边界：[非 development 不自动 apply](../process/2026-11-29-no-auto-apply-non-development.md)
 - Cloudflare Tunnel 的既有决策：[tunnel note](2026-11-29-add-cloudflare-tunnel.md)
 - think level 键的读取方：[think level note](2026-12-04-add-faary-agent-worker-think-level.md)
+- content override 键对所有会话生效：[global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)

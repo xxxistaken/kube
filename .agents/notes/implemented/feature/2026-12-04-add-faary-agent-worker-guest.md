@@ -23,7 +23,7 @@ Status: implemented
 
 - bridge 对 `uid == 0` 的消息走 `guest-{identity_id}` / `guest` 队列；`identity_id <= 0` 时记 error、`AcceptAgentDispatch` 释放 lease 后丢弃，不会退化成所有游客共享的 `guest-0`。这条规则在应用侧，清单只负责让 `guest` 队列有 worker。
 - guest 与 dispatcher 共用 `secrets` 的 `aiClient` / `aiBase` / `aiKey` / `aiModel` 四个键，但各自建模型客户端；换 provider 或模型时两个 Deployment 一起受影响。
-- guest 不注入 `FACILITIES_REDIS_HOST`：facilities 地址仍只属于 activities。0.0.10 时 guest 也不注入 `USE_FACILITIES`（游客 `uid=0`，`check_is_developer` 显式拒绝 `uid <= 0`，指令 / skill 覆盖本来就不会生效）；0.0.11 起改为注入 `USE_FACILITIES=true`，只为 workflow 级的 `override:guest-think` 服务，理由与边界见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)。
+- guest 不注入 `FACILITIES_REDIS_HOST`：facilities 地址仍只属于 activities。0.0.10 时 guest 也不注入 `USE_FACILITIES`（游客 `uid=0`，`check_is_developer` 显式拒绝 `uid <= 0`，指令 / skill 覆盖本来就不会生效）；0.0.11 起改为注入 `USE_FACILITIES=true`，打开 workflow 级的 `override:guest-think`；0.0.17 起同一开关也放行 `override:guest-instructions`（内容覆盖取消 developer 门控，对所有游客生效，见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）。理由与边界见 [think level note](2026-12-04-add-faary-agent-worker-think-level.md)。
 - guest 不挂 Service / Ingress / 探针，与其它 worker 一致；S3 读写走 ServiceAccount `agent-worker` 的 EKS Pod Identity。
 
 ## 迁移与版本顺序

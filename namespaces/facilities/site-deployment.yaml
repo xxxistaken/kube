@@ -4,8 +4,11 @@
 # think level、guest prompt / think level、8 组 skill 的
 # description/instructions、developer list），登记了 zod schema 的键在保存前与
 # 写入前各校验一次；think level 的 schema 限定 off / low / medium / high /
-# max，且内容先按 JSON 解析，所以要存成带引号的字符串（例如 `"high"`）；
-# 后续监控 / 发布 / 日志等模块按需接进同一个站点。
+# max，且内容先按 JSON 解析，所以要存成带引号的字符串（例如 `"high"`）。
+# 2026-12-07 起 faary 的 worker 0.0.17 让 dispatcher / guest 指令与 skill 的
+# description / instructions 覆盖对所有会话（含游客）生效、不再要求 developer
+# list，所以在这里保存这些键等同改线上 prompt；后续监控 / 发布 / 日志等模块按需
+# 接进同一个站点。
 #
 # 访问路径：浏览器 → Cloudflare（Public Hostname + Access）→ cloudflared
 # （cloudflare 命名空间）→ Service site:3000 → 本 Deployment。集群内只允许
