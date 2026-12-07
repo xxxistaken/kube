@@ -12,8 +12,8 @@
 | --- | --- | --- | --- | --- | --- |
 | `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.14` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖，0.0.12 修正 think 覆盖的 JSON 字符串解析，0.0.13 修正 `create_chat_options` activity 未声明 async，0.0.14 增加 trigger 唤醒并把 OAuth 完成事件接进对话（bridge 轮询 tools 事件） |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.3` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 guest 会话 schema，0.0.3 增加 `trigger_message` 与登录用户 dispatch history 的 uid 唯一索引 |
-| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.4` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.3 升来 |
-| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.7` | 两处是同一镜像，必须一起改；2026-12-04 由 0.0.6 升来，同轮新增 `DEV_RESET_COMMAND_ENABLED=true` |
+| `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来 |
+| `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.8` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.7 升来 |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来（新增数据表、SMTP 邮件、R2 与 Gotenberg 接入） |
 | `faary` | `website` | 主容器 | `faary/website` | `0.0.6` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-07 升至 0.0.6 |
 | `faary` | `gotenberg` | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务，仅 `faary` 内部 `:3000` 访问，供 `tools` / `website` 使用 |
@@ -81,6 +81,8 @@
 | 2026-12-07 | `faary` | `faary/website` | `0.0.3` | `0.0.5` | 与 `tools` `0.0.5` 对齐升级，并注入 `GOTENBERG_URL` | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
 | 2026-12-07 | `faary` | `gotenberg/gotenberg` | — | `8` | 新增独立无状态 Gotenberg 文档渲染服务（Deployment + ClusterIP Service `:3000`），供 `tools` 与 `website` 通过 `GOTENBERG_URL=http://gotenberg:3000` 调用 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
 | 2026-12-07 | `faary` | `faary/website` | `0.0.5` | `0.0.6` | 未记录（用户要求升级到 `0.0.6`） | 本次变更 |
+| 2026-12-07 | `faary` | `faary/account` | `0.0.4` | `0.0.5` | 未记录（用户要求升级到 `0.0.5`） | 本次变更 |
+| 2026-12-07 | `faary` | `faary/message` | `0.0.7` | `0.0.8` | 未记录（用户要求升级到 `0.0.8`） | 本次变更 |
 
 ## 记录规则
 
