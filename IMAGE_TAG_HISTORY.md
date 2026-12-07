@@ -10,7 +10,7 @@
 
 | 单元 | 工作负载 / 位置 | 容器 | 镜像 | 当前 tag | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.15` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖，0.0.12 修正 think 覆盖的 JSON 字符串解析，0.0.13 修正 `create_chat_options` activity 未声明 async，0.0.14 增加 trigger 唤醒并把 OAuth 完成事件接进对话，0.0.15 把 bridge 的事件轮询从 `ConnectionService.ClaimOAuthCompletionEvent` 换到 `ToolEventService.ClaimToolEvent`（`event_types=["oauth.completed"]`，正文在 `payload_json`）；清单只换 tag，环境变量与 migration 仍 `0.0.3` |
+| `faary` | `agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge` | 主容器 | `faary/agent-worker` | `0.0.16` | 五份清单同一镜像、不同 `command` 入口；0.0.11 起 dispatcher / guest 支持 `THINK_LEVEL` 与 facilities 的 think level 覆盖，0.0.12 修正 think 覆盖的 JSON 字符串解析，0.0.13 修正 `create_chat_options` activity 未声明 async，0.0.14 增加 trigger 唤醒并把 OAuth 完成事件接进对话，0.0.15 把 bridge 的事件轮询从 `ConnectionService.ClaimOAuthCompletionEvent` 换到 `ToolEventService.ClaimToolEvent`（`event_types=["oauth.completed"]`，正文在 `payload_json`），0.0.16 让 `temporal__send_message` / `ActivitySendMessage` 支持 image / document / WhatsApp template 出站；清单只换 tag，环境变量与 migration 仍 `0.0.3` |
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.3` | golang-migrate v4.20.1，全仓库只此一处；0.0.2 更新 guest 会话 schema，0.0.3 增加 `trigger_message` 与登录用户 dispatch history 的 uid 唯一索引 |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.8` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.7 升来 |
@@ -84,6 +84,7 @@
 | 2026-12-07 | `faary` | `faary/account` | `0.0.4` | `0.0.5` | 未记录（用户要求升级到 `0.0.5`） | 本次变更 |
 | 2026-12-07 | `faary` | `faary/message` | `0.0.7` | `0.0.8` | 未记录（用户要求升级到 `0.0.8`） | 本次变更 |
 | 2026-12-07 | `faary` | `faary/agent-worker` | `0.0.14` | `0.0.15` | bridge 的 OAuth 完成事件轮询迁移到 `ToolEventService`：`ClaimToolEvent(event_types=["oauth.completed"])` / `AckToolEvent` / `FailToolEvent`，事件正文从 `payload_json` 解析，非 `oauth.completed` 类型直接 `FailToolEvent(retryable=false)` 丢弃；清单只换五处 tag，环境变量与 migration（仍 `0.0.3`）不变，需与 tools `0.0.5`（含 `ToolEventService` 与 `000005_tool_events` 迁移）配对 | 见 [note](.agents/notes/implemented/feature/2026-12-06-add-faary-agent-worker-trigger-oauth.md) |
+| 2026-12-07 | `faary` | `faary/agent-worker` | `0.0.15` | `0.0.16` | 出站消息类型放开：`temporal__send_message` / `ActivitySendMessage` 支持 `text` / `image` / `document` / WhatsApp `template`，透传 `media_url` / `media_id` / `mime_type` / `filename` / `caption` / `template_*`，形状校验在 activity 模型内；清单只换五处 tag，无新环境变量、无新 Secret 键，migration 仍 `0.0.3`，依赖 message 能投递这些类型（当前 pin 的 `0.0.8` 已含） | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-agent-worker-outbound-message-types.md) |
 
 ## 记录规则
 
