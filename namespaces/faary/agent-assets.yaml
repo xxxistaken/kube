@@ -1,10 +1,9 @@
 # agent-assets：agent 资产服务（gRPC :50050）。对外部链接与 Markdown 正文提供
 # 创建 / 读取 / 列表；资产元数据与外部链接 URL 存 Postgres 库 agent_assets，
 # Markdown 正文一律写进 Cloudflare R2 的 bucket faary-assets（S3 兼容接口），
-# 对象 key 为 markdown/<资产 key>，再叠加环境级 S3_PREFIX。
-# 0.0.4 起 assets.content 只存外部链接 URL（由 ck_assets_content_by_type 约束），
-# 迁移 2_markdown_s3_only 会删除 content_s3_key；存量 Markdown 行若还有内联
-# 正文，迁移会失败，不会静默丢弃。
+# 对象 key 为 markdown/<资产 key>，再叠加环境级 S3_PREFIX。assets.content
+# 只存外部链接 URL（由 ck_assets_content_by_type 约束）。镜像 tag 与更新历史见
+# IMAGE_TAG_HISTORY.md。
 #
 # 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
 # command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
@@ -48,14 +47,11 @@ spec:
           type: RuntimeDefault
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
-        # 迁移文件名必须是 `{version}_{title}.{up|down}.sql`（下划线分隔）；
-        # 0.0.2 起第一个迁移是 `1_init.*`，0.0.1 里的 `1-init.*` 会被解析器忽略。
-        # 0.0.3 起新增 `2_markdown_s3_only`：存量 Markdown 行 content 非空时
-        # raise exception（不静默丢正文），否则删除 content_s3_key 并加
-        # ck_assets_content_by_type；失败时 init 不通过、新 Pod 不启动，旧 Pod
-        # 仍继续服务，并在 schema_migrations 留下 dirty 版本（修数据后需
-        # `migrate force 1` 再重试）。变量名只用于 args 里的 $(...) 展开，
-        # 迁移镜像本身不读它。
+        # 迁移文件名必须是 `{version}_{title}.{up|down}.sql`（下划线分隔）。
+        # `2_markdown_s3_only` 要求存量 Markdown 行的 content 为空；不满足时
+        # init 失败、新 Pod 不启动，旧 Pod 继续服务。迁移失败会留下 dirty 版本，
+        # 修数据后先 `migrate force 1` 再重试。变量名只用于 args 里的 $(...)
+        # 展开，迁移镜像本身不读它。
         - name: migrate
           image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.3
           imagePullPolicy: IfNotPresent
@@ -130,13 +126,13 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2Endpoint
-            # 外部链接 URL 上限走应用默认 4096 字节。0.0.4 起变量名是
-            # AGENT_ASSETS_EXTERNAL_LINK_MAX_BYTES，旧变量
-            # AGENT_ASSETS_INLINE_CONTENT_LIMIT 仍作为 deprecated 回退被读取；
-            # 两者都没有在清单里设置，行为与升级前一致。
+            # 外部链接 URL 上限走应用默认 4096 字节。变量名是
+            # AGENT_ASSETS_EXTERNAL_LINK_MAX_BYTES；旧变量
+            # AGENT_ASSETS_INLINE_CONTENT_LIMIT 仍作为 deprecated 回退被读取，
+            # 两者都没有在清单里设置，沿用默认值。
             # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务，跨命名空间
             # 短名，解析成 gotenberg.facilities.svc.cluster.local）。变量名与
-            # tools / website 统一为 GOTENBERG_URL；当前镜像（0.0.4）还不读它，
+            # tools / website 统一为 GOTENBERG_URL；当前镜像还不读它，
             # 接入渲染时使用。
             - name: GOTENBERG_URL
               value: "http://gotenberg.facilities:3000"

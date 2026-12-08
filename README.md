@@ -284,6 +284,7 @@ Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents
 - `development` 是开发者本地环境的便捷工程，只在开发者本机/本地集群应用；生产环境只应用业务单元（`faary`），任何自动化流程都不应把 `development` 纳入生产发布。
 - 非命名空间目录（如将来的 `cluster/`，存放 ClusterRole 等）没有对应的命名空间名可用，取值需届时单独决定并写 note，脚本也要另写。
 - 只依赖 `kubectl` 自带的 Kustomize（v1.27+），不引入额外渲染工具。
+- 清单注释只写当前配置、前提与失败模式；不要写“哪个版本改了什么”，tag 与版本历史统一记在 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)，决策见 `.agents/notes/`。
 
 ## 新增一个命名空间
 

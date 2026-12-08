@@ -10,35 +10,29 @@
 # aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
-# facilities 对接（0.0.9 起）：本进程注入 USE_FACILITIES=true 打开 facilities 覆盖
-# （dispatcher 指令、技能正文、思考深度），但**不直连 Redis**——facilities 的
-# 读写是 activities 任务队列上的 activity，地址只在 agent-worker-activities 的
-# FACILITIES_REDIS_HOST。0.0.17 起内容覆盖只受这个开关控制、对**所有**会话生效
-# （0.0.16 及以前还要求 uid 在 facilities config:developer-list 中，普通用户用
-# 镜像内置内容）；0.0.11 起同一个开关还是 override:dispatcher-think 的门控，该
-# 覆盖作用于整个 workflow。两处都不再查 developer，config:developer-list 现在只
-# 决定是否在回复末尾追加 Temporal run 链接。因此这些 override 键在生产即线上
-# prompt，误写会影响全部会话（含游客）。
+# facilities 对接：本进程注入 USE_FACILITIES=true 打开 facilities 覆盖（dispatcher
+# 指令、技能正文、思考深度），对**所有**会话生效；但**不直连 Redis**——facilities
+# 的读写是 activities 任务队列上的 activity，地址只在 agent-worker-activities 的
+# FACILITIES_REDIS_HOST。config:developer-list 只决定是否在回复末尾追加 Temporal run
+# 链接。因此这些 override 键在生产即线上 prompt，误写会影响全部会话（含游客）。
 #
-# guest onboarding handoff（0.0.18 起）：游客注册/绑定成功后，guest workflow 会写一条
+# guest onboarding handoff：游客注册/绑定成功后，guest workflow 会写一条
 # target=dispatcher 的 trigger_message（event_type: guest.onboarding_handoff）并以
-# signal-with-start 唤醒本进程；0.0.18 的 dispatcher 指令要求先读 trigger 再回复，
-# 因此 guest 与 dispatcher 必须同版本（五份清单同一镜像，一起升）。
+# signal-with-start 唤醒本进程；dispatcher 指令要求先读 trigger 再回复，因此 guest
+# 与 dispatcher 必须同版本（五份清单同一镜像，一起升）。
 #
-# 思考深度（0.0.11 起）：本进程注入 THINK_LEVEL 作为 worker 默认值，facilities 的
+# 思考深度：本进程注入 THINK_LEVEL 作为 worker 默认值，facilities 的
 # override:dispatcher-think 优先于它；映射与取值见下面环境变量的注释。
 #
-# 账号连接平台（0.0.19 起）：temporal__connect_account / temporal__list_account_connection
-# 的平台白名单增加 tiktok_shop（与 tiktok 是两条独立授权，只给 TikTok Shop 联盟数据）；
-# 工具层只做白名单校验，该平台能否真的授权取决于 tools 服务是否已部署并配置
-# TIKTOK_SHOP_APP_KEY / TIKTOK_SHOP_APP_SECRET / TIKTOK_SHOP_REDIRECT_URI。
+# 账号连接平台：temporal__connect_account / temporal__list_account_connection 的平台
+# 白名单含 tiktok_shop（与 tiktok 是两条独立授权，只给 TikTok Shop 联盟数据）；
+# 工具层只做白名单校验，该平台能否真的授权取决于 tools 是否已配置 TIKTOK_SHOP_*。
 #
-# run 链接（0.0.19 起）：developer 回复末尾的 Temporal run 链接，在媒体消息的 caption 与
-# content 都为空时改为写进 caption，否则没有可展示的正文、链接会丢；纯文本与
-# 已有 caption 的媒体消息行为不变。
+# run 链接：developer 回复末尾的 Temporal run 链接，在媒体消息的 caption 与 content
+# 都为空时写进 caption；纯文本与已有 caption 的媒体消息行为不变。
 #
-# 用量日志（0.0.19 起）：每轮 agent 结束记一行 `agent round usage`（输入 / 缓存命中 /
-# 输出 / 推理 token 数），只是日志，不改变 workflow 的命令序列。
+# 用量日志：每轮 agent 结束记一行 `agent round usage`（输入 / 缓存命中 / 输出 /
+# 推理 token 数），只是日志，不改变 workflow 的命令序列。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -110,7 +104,7 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: aiModel
-            # 思考深度（0.0.11 起）：off / low / medium / high / max，click 的
+            # 思考深度：off / low / medium / high / max，click 的
             # Choice 只接受这五个值（非法值进程启动即退出）；等价于命令行
             # --think-level，镜像默认也是 high。按 AI_CLIENT 映射成 provider 专用
             # 参数：openai 用 reasoning.effort（off → none，其余同名），gemini 用
@@ -119,14 +113,12 @@ spec:
             # USE_FACILITIES）；改完要重新 apply 触发滚动，已有 workflow run 不受影响。
             - name: THINK_LEVEL
               value: "high"
-            # 打开 facilities 覆盖。
-            # - 0.0.9 起：dispatcher 指令、技能正文；0.0.17 起对**所有**会话生效
-            #   （0.0.16 及以前要求 facilities config:developer-list 命中 uid，
-            #   普通用户用镜像内置内容）。
-            # - 0.0.11 起：同一个开关也是 override:dispatcher-think 的门控；该覆盖
-            #   作用于整个 workflow，facilities 不可达时回退 THINK_LEVEL。
-            # - 0.0.17 起：config:developer-list 只决定是否在最终回复末尾追加
-            #   Temporal run 链接，不再门控上述内容；override 键在生产即线上 prompt。
+            # 打开 facilities 覆盖：
+            # - dispatcher 指令、技能正文与 override:dispatcher-think 都受这个开关
+            #   控制，对所有会话生效；
+            # - facilities 不可达时回退 THINK_LEVEL / 镜像内置内容；
+            # - config:developer-list 只决定是否在最终回复末尾追加 Temporal run 链接；
+            # - override 键在生产即线上 prompt。
             # 这个变量由 dispatcher worker 的 local activity read_env 读取，所以必须
             # 注入本进程；facilities 的 Redis 地址在 activities，不在这里。
             - name: USE_FACILITIES

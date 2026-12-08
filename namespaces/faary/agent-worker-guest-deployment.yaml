@@ -1,6 +1,6 @@
-# agent-worker 的 guest worker（2026-12-04 随 0.0.10 新增）：轮询 Temporal 的 `guest`
-# 任务队列，跑 `GuestWorkflow`。bridge 对 uid=0 的入站消息按 identity_id 路由到
-# `guest-{identity_id}`，任务就落在本队列；没有这个 worker 时 workflow 只会排队不执行。
+# agent-worker 的 guest worker：轮询 Temporal 的 `guest` 任务队列，跑 `GuestWorkflow`。
+# bridge 对 uid=0 的入站消息按 identity_id 路由到 `guest-{identity_id}`，任务就落在
+# 本队列；没有这个 worker 时 workflow 只会排队不执行。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
 # command 指定；同一镜像被本目录的五个业务进程共用，各自 command 不同。
@@ -13,24 +13,21 @@
 # aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
-# facilities（0.0.11 起）：注入 USE_FACILITIES=true，打开 override:guest-think
-# （workflow 级思考深度覆盖）；0.0.17 起同一开关也是 guest 指令
-# （override:guest-instructions）的唯一门控，对游客（uid=0）同样生效——0.0.16 及
-# 以前内容覆盖要求 developer，游客永远拿不到。guest 没有 skills provider，所以
-# override:skill-* 在 guest 侧本来就不生效。facilities 不可达时回退 THINK_LEVEL /
-# 镜像内置指令；每轮多一次本地 read_env 判定。地址仍只在 agent-worker-activities
-# 的 FACILITIES_REDIS_HOST，guest 不直连 Redis。
+# facilities：注入 USE_FACILITIES=true，打开 override:guest-think（workflow 级思考
+# 深度）与 override:guest-instructions（游客指令，对 uid=0 同样生效）；guest 没有
+# skills provider，override:skill-* 在 guest 侧不生效。facilities 不可达时回退
+# THINK_LEVEL / 镜像内置指令；每轮多一次本地 read_env 判定。地址仍只在
+# agent-worker-activities 的 FACILITIES_REDIS_HOST，guest 不直连 Redis。
 #
-# guest onboarding handoff（0.0.18 起）：游客注册/绑定成功后不再由 guest 给用户发确认，
-# 而是先静默跑一轮内部 (!handoff) 生成交接摘要，再写一条 target=dispatcher 的
-# trigger_message（event_type: guest.onboarding_handoff）并 signal-with-start 唤醒
-# dispatch-{uid}；随后把 guest session 的 S3 对象改名备份（session/<workflow_id>.json
+# guest onboarding handoff：游客注册/绑定成功后，guest workflow 静默跑一轮内部
+# (!handoff) 生成交接摘要，再写一条 target=dispatcher 的 trigger_message
+# （event_type: guest.onboarding_handoff）并 signal-with-start 唤醒 dispatch-{uid}；
+# 随后把 guest session 的 S3 对象改名备份（session/<workflow_id>.json
 # → .backup.<UTC 时间戳>），避免用户注销后重新注册时读回旧对话。该链路要求
-# dispatcher 同版本（它在下一轮先读 trigger 再回复），且通用桶的 rename 是
-# copy + delete——SA `agent-worker` 的 IAM 策略已于 2026-12-07 补上
-# s3:DeleteObject / s3:DeleteObjectVersion（IAM 由人在集群外维护，不在本清单）。
+# dispatcher 同版本；通用桶的 rename 是 copy + delete，SA `agent-worker` 的 IAM 策略
+# 需要 s3:DeleteObject / s3:DeleteObjectVersion（IAM 由人在集群外维护，不在本清单）。
 #
-# 思考深度（0.0.11 起）：THINK_LEVEL 是 worker 默认值，facilities 的
+# 思考深度：THINK_LEVEL 是 worker 默认值，facilities 的
 # override:guest-think 优先于它；映射与取值见下面环境变量的注释。
 apiVersion: apps/v1
 kind: Deployment
@@ -103,7 +100,7 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: aiModel
-            # 思考深度（0.0.11 起）：off / low / medium / high / max，click 的
+            # 思考深度：off / low / medium / high / max，click 的
             # Choice 只接受这五个值（非法值进程启动即退出）；等价于命令行
             # --think-level，镜像默认也是 high。按 AI_CLIENT 映射成 provider 专用
             # 参数：openai 用 reasoning.effort（off → none，其余同名），gemini 用
@@ -113,7 +110,7 @@ spec:
             - name: THINK_LEVEL
               value: "high"
             # 打开 facilities 覆盖：override:guest-think（workflow 级思考深度）与
-            # 0.0.17 起的 override:guest-instructions（游客指令，对所有游客生效）；
+            # override:guest-instructions（游客指令，对所有游客生效）；
             # 两者都不查 developer，理由与边界见文件头部注释。
             - name: USE_FACILITIES
               value: "true"

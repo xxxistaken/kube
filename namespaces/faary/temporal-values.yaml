@@ -10,12 +10,11 @@
 #     -n faary -f namespaces/faary/temporal-values.yaml
 #
 # Aurora 的**集群 writer endpoint**（`prod-1.cluster-…`，故障切换后自动指向新 writer）
-# 已按用户要求明文写进下面的 connectAddr（见 note 的「更新 2026-11-29」一节）。
+# 已按用户要求明文写进下面的 connectAddr（见 note）。
 # 不要换成实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后会变成
 # reader，写入会失败。密码仍只来自 Secret。
 #
-# 2026-11-30 已用本文件安装到 faary-production：release temporal，revision 1，
-# chart 1.8.0 / appVersion 1.32.2；6 个 Pod Running，cluster health SERVING。
+# 已用本文件安装到 faary-production：release temporal，chart 1.8.0 / appVersion 1.32.2。
 # release 名固定为 temporal：Service 名（temporal-frontend）、Pod 标签
 # （app.kubernetes.io/instance）和 worker 的连接地址都依赖它。
 #
@@ -177,9 +176,8 @@ web:
   enabled: true
   replicaCount: 1
   image:
-    # chart 1.8.0 默认 ui 2.56.1：它的 CSP 用 script-src 'strict-dynamic' + sha256，
-    # 在 Chrome 158+ 会整页白屏（CSP 校验失败）。2.58.1 改用 'self' 修复该问题，
-    # 见 https://github.com/temporalio/ui/releases/tag/v2.58.1。升级 chart 时需复核这个 pin。
+    # UI pin 2.58.1：chart 默认 2.56.1 的 CSP 在 Chrome 158+ 会整页白屏；升级 chart
+    # 时复核这个 pin，原因见 IMAGE_TAG_HISTORY.md。
     tag: "2.58.1"
   resources:
     requests:

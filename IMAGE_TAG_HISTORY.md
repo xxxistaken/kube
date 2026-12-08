@@ -114,6 +114,7 @@
 - **第三方镜像与 chart pin 同样记录**：`postgres` / `valkey` / `cloudflared` 与 Temporal 的 chart、UI tag 都在本文件里，不只记录 ECR 业务镜像。
 - **原因写在提交信息里**：以后从本文件查不到原因时记「未记录」，不要凭版本号反推。
 - **历史只追加**：写错了追加一条更正行，不改旧行；「当前版本」始终反映清单与 values 的现状。
+- **清单注释只写现状**：tag、迁移与版本行为的历史写在本文件的「更新历史」或 note 里，不要复制到 YAML 注释；注释只描述当前配置、前提与失败模式（见 [note](.agents/notes/implemented/process/2026-12-08-keep-manifest-comments-current-state.md)）。
 
 ## 操作注意
 

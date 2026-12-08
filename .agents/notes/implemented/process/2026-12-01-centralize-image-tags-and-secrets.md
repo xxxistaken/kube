@@ -65,6 +65,7 @@ README 保留的是**清单侧行为**：URI 必须用集群 writer endpoint、�
 - README 从 334 行降到约 230 行；键表与 tag 不再出现在叙述性段落里，读者按链接进入台账文档。
 - 两份文档放在根目录，与 `README.md`、`PROJECT_STRUCTURE.md` 并列，便于新会话与人类直接发现；`PROJECT_STRUCTURE.md` 的路径表已登记它们。
 - 文档与清单的一致性仍靠 review；`SECRETS.md` 的键数（29 / 1 / 2）是登记值，集群里可能有未登记的键，核对命令已写进该文档。
+- 清单注释只写现状，版本历史进本台账；见 [清单注释规则](2026-12-08-keep-manifest-comments-current-state.md)。
 
 ## Verification
 

@@ -6,11 +6,10 @@
 # 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
 # init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
 #
-# 2026-12-06 起（镜像 0.0.14）bridge 另有一个 tools 事件循环：轮询
-# `ToolEventService.ClaimToolEvent`（0.0.15 起；0.0.14 用旧的
-# `ConnectionService.ClaimOAuthCompletionEvent`），把 `oauth.completed` 事件写成
-# agent 可见的 trigger_message，再以 `trigger` 信号唤醒 `dispatch-{uid}`；
-# 因此还需要 tools 的 gRPC 地址与 token（tools 0.0.5 起提供 ToolEventService）。
+# bridge 另有一个 tools 事件循环：轮询 `ToolEventService.ClaimToolEvent`
+# （`event_types=["oauth.completed"]`），把 `oauth.completed` 事件写成 agent 可见的
+# trigger_message，再以 `trigger` 信号唤醒 `dispatch-{uid}`；因此还需要 tools 的
+# gRPC 地址与 token。
 #
 # 前提：ServiceAccount `agent-worker` 与它背后的 EKS Pod Identity 由人在集群侧
 # 维护、不在清单里；Secret 引用 `secrets/grpcTokenFaaryMessage`（MESSAGE_SERVICE_TOKEN）
@@ -68,10 +67,10 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMessage
-            # 2026-12-06 起（镜像 0.0.14）bridge 增加 tools 事件循环，0.0.15 起轮询
-            # `ToolEventService.ClaimToolEvent`（event_types=["oauth.completed"]），
-            # 并用 `trigger` 信号唤醒 dispatch-{uid}。地址用 headless Service，
-            # 理由同 MESSAGE_SERVICE：DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
+            # bridge 的 tools 事件循环轮询 `ToolEventService.ClaimToolEvent`
+            # （event_types=["oauth.completed"]），并用 `trigger` 信号唤醒 dispatch-{uid}。
+            # 地址用 headless Service，理由同 MESSAGE_SERVICE：DNS 直接返回每个 Ready
+            # Pod 的地址，配合 round_robin。
             - name: TOOLS_SERVICE
               value: tools-headless:50050
             # 调 tools 的 gRPC token（同一个 Secret 键，对应 tools 的

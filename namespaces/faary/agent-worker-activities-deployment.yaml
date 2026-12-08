@@ -8,9 +8,9 @@
 # 与子命令 `up`。只有本进程直接访问数据库，因此迁移 init 只挂在这里；扩到多副本
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
-# 0.0.3 的 migration 镜像在 guest schema 之后追加 `trigger_message`（OAuth 完成
-# 事件唤醒 agent 用）与登录用户 dispatch history 的 uid 唯一索引。唯一索引要求
-# `(uid, message_id) where uid > 0` 无重复，应用前先只读核对。
+# 迁移会创建 `trigger_message`（OAuth 完成事件唤醒 agent 用）与登录用户 dispatch
+# history 的 uid 唯一索引。唯一索引要求 `(uid, message_id) where uid > 0` 无重复，
+# 应用前先只读核对。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
@@ -116,9 +116,9 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMessage
-            # 2026-12-04 起 activities 新增 channel identity 等 account activities，
-            # 需要 account 的 gRPC 地址与 token。地址用 headless Service，理由同
-            # message / tools：DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
+            # activities 的 channel identity 等 account activities 需要 account 的
+            # gRPC 地址与 token。地址用 headless Service，理由同 message / tools：
+            # DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
             - name: ACCOUNT_SERVICE
               value: account-headless:50050
             # 调 account 的 gRPC token（同一个 Secret 键，对应 account 的
