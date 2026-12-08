@@ -1,4 +1,4 @@
-# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask / tools / facilities / account 八组 activity。
+# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask / tools / facilities / account / agent assets 九组 activity。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
 # command 指定；同一镜像被本目录的五个业务进程共用，各自 command 不同。
@@ -8,14 +8,16 @@
 # 与子命令 `up`。只有本进程直接访问数据库，因此迁移 init 只挂在这里；扩到多副本
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
-# 迁移会创建 `trigger_message`（OAuth 完成事件唤醒 agent 用）与登录用户 dispatch
-# history 的 uid 唯一索引。唯一索引要求 `(uid, message_id) where uid > 0` 无重复，
-# 应用前先只读核对。
+# 迁移 0.0.3 起创建 `trigger_message`（OAuth 完成事件唤醒 agent 用）与登录用户
+# dispatch history 的 uid 唯一索引；0.0.4 的 `00006_worker_sub_task` 再给
+# `agent_sub_task_type` 与 `trigger_target` 各加 `worker` 枚举值。唯一索引要求
+# `(uid, message_id) where uid > 0` 无重复，应用前先只读核对。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
-# grpcTokenFaaryTools 用作调 message / account / tools 的 MESSAGE_SERVICE_TOKEN /
-# ACCOUNT_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN），由人在集群侧维护，
+# grpcTokenFaaryTools 与 grpcTokenAgentAssets，用作调 message / account / tools /
+# agent-assets 的 MESSAGE_SERVICE_TOKEN / ACCOUNT_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN /
+# AGENT_ASSETS_SERVICE_TOKEN），由人在集群侧维护，
 # 不由本单元创建或回收。S3 走
 # ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
@@ -50,7 +52,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.3
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.4
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -75,7 +77,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.19
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.20
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -139,6 +141,18 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryTools
+            # 0.0.20 起 agent assets 的 Markdown 读写 activity 注册在本进程；
+            # 服务地址用 headless Service，理由同 message / account / tools：
+            # DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
+            - name: AGENT_ASSETS_SERVICE
+              value: agent-assets-headless:50050
+            # 调 agent-assets 的 gRPC token（同一个 Secret 键，对应 agent-assets 的
+            # AGENT_ASSETS_GRPC_TOKEN）。
+            - name: AGENT_ASSETS_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenAgentAssets
             # facilities 单元的 Valkey（临时调试键值空间，清单在
             # namespaces/facilities/，见 .agents/notes/implemented/feature/
             # 2026-12-01-add-facilities-valkey.md）。跨命名空间，写成

@@ -34,8 +34,9 @@ resources:
   # agent-worker 的五个业务 worker：同一镜像、不同 command，共用 ServiceAccount
   # agent-worker，各 1 副本；只有 activities 带 init 容器跑数据库迁移。
   # guest：承接 bridge 投给 guest 任务队列的游客对话。
+  # worker：承接 dispatcher 通过 task_management__create_sub_task 派发的子任务。
   - agent-worker-activities-deployment.yaml
   - agent-worker-dispatcher-deployment.yaml
   - agent-worker-guest-deployment.yaml
-  - agent-worker-sub-task-demo-deployment.yaml
+  - agent-worker-worker-deployment.yaml
   - agent-bridge-deployment.yaml

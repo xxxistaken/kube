@@ -33,7 +33,7 @@ Status: implemented
 
 - `namespaces/faary/agent-worker-activities-deployment.yaml` 与 `agent-bridge-deployment.yaml` 的 `MESSAGE_SERVICE` 从 `message:50050` 改为 `message-headless:50050`；
 - `agent-worker-activities` 同批新增 `TOOLS_SERVICE=tools-headless:50050`（与 `TOOLS_SERVICE_TOKEN` ← `secrets/grpcTokenFaaryTools` 一起，见 [gRPC token note](../feature/2026-11-30-add-faary-grpc-auth-token.md)），一开始就写 headless 地址，没有从常规 Service 改过来的过程；
-- `agent-worker-dispatcher` 与 `agent-worker-sub-task-demo` 不引用这三个服务，没有可换的变量；
+- `agent-worker-dispatcher` 与 `agent-worker-worker`（0.0.20 起替代 `agent-worker-sub-task-demo`）不引用这三个服务，没有可换的变量；
 - `message` 的 `ACCOUNT_GRPC_ADDR` 属于服务间调用（`message` 不是 agent-worker 进程）：本批 headless Service 入库时仍是 `account:50050`，同日随后（`message` 升 0.0.5 那批）改为 `dns:///account-headless:50050` 并加 `ACCOUNT_STUB_ENABLED=false`，让 `message` 也按 Pod 分摊。
 
 地址格式不变（裸服务名 + 显式端口），只是把解析目标从虚拟 IP 换成 Pod 列表。

@@ -33,6 +33,15 @@
 #
 # 用量日志：每轮 agent 结束记一行 `agent round usage`（输入 / 缓存命中 / 输出 /
 # 推理 token 数），只是日志，不改变 workflow 的命令序列。
+#
+# worker 子任务：dispatcher 通过 `task_management__create_sub_task(task_type="worker")`
+# 把耗时工作派发到 `worker` 任务队列，由 agent-worker-worker 消费；用户回复再用
+# `task_management__dispatch_message_to_worker(task_id, message_id, ...)` 转发。
+# 两条链路都要求 agent-worker-worker 已部署，且 migration 0.0.4 已加 `worker` 枚举。
+#
+# 长文档 assets：模型可用 `assets__save_markdown` / `assets__read_markdown` /
+# `assets__list_markdown` 生成并回读 Markdown 资产；activity 注册在 activities 上，
+# gRPC 地址与 token 只注入 agent-worker-activities，本进程不引用。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -64,7 +73,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.19
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.20
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

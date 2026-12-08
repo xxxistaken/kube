@@ -63,13 +63,13 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
-| `aiClient` | 模型客户端类型，只接受 `openai` 或 `gemini`；决定 dispatcher / guest 用哪个 chat client | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_CLIENT` |
-| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段）；只在 `aiClient=openai` 时使用 | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_BASE` |
-| `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_KEY` |
-| `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` / `agent-worker-guest` → `AI_MODEL` |
+| `aiClient` | 模型客户端类型，只接受 `openai` 或 `gemini`；决定 dispatcher / guest / worker 用哪个 chat client | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_CLIENT` |
+| `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段）；只在 `aiClient=openai` 时使用 | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_BASE` |
+| `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_KEY` |
+| `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_MODEL` |
 
 - 四个键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
-- 四个键同时注入 dispatcher 与 guest 两个 worker（0.0.10 起 guest 有独立的 `guest` 任务队列与模型客户端）；`aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让对应 Pod 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
+- 四个键同时注入 dispatcher、guest 与 worker 三个 agent 进程（0.0.10 起 guest 有独立的 `guest` 任务队列与模型客户端；0.0.20 起 worker 有独立的 `worker` 队列）；`aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让对应 Pod 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
 - `gemini` 只读 `aiKey` / `aiModel`，忽略 `aiBase`；切回 `openai` 时 `aiBase` 必须有效。`aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
 
 ### gRPC 认证（5）
@@ -82,11 +82,11 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `grpcTokenFaaryMessage` | 调 `message` 的 gRPC token | 是 | `message` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `MESSAGE_SERVICE_TOKEN`；`website` 客户端 → `MESSAGE_GRPC_TOKEN` |
 | `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `TOOLS_SERVICE_TOKEN` |
 | `grpcTokenFaaryShortlink` | 调 `shortlink` 的 gRPC token | 是 | `shortlink` 服务端校验 → `GRPC_AUTH_TOKEN`；`tools` / `website` 客户端 → `SHORTLINK_GRPC_TOKEN` |
-| `grpcTokenAgentAssets` | 调 `agent-assets` 的 gRPC token | 是 | `agent-assets` 服务端校验 → `AGENT_ASSETS_GRPC_TOKEN`；当前没有清单内的客户端调用它 |
+| `grpcTokenAgentAssets` | 调 `agent-assets` 的 gRPC token | 是 | `agent-assets` 服务端校验 → `AGENT_ASSETS_GRPC_TOKEN`；`agent-worker-activities` → `AGENT_ASSETS_SERVICE_TOKEN`（0.0.20 起） |
 
 - 五个 `migrate` init 容器不注入这些 token（只连数据库）。
 - 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools`、`agent-worker-activities` 与 `agent-bridge`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
-- 轮换 `grpcTokenFaaryShortlink` 要重启 `shortlink`、`tools` 与 `website`；轮换 `grpcTokenAgentAssets` 目前只需重启 `agent-assets`（清单里还没有它的客户端，后续 `agent-worker-activities` 接入后要连同调用方一起重启）。
+- 轮换 `grpcTokenFaaryShortlink` 要重启 `shortlink`、`tools` 与 `website`；轮换 `grpcTokenAgentAssets` 要重启 `agent-assets` 与调用方 `agent-worker-activities`（0.0.20 起）。
 - `website` 只做客户端：它持有 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` 两个 token（注入为 `ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`），不注入 `grpcTokenFaaryTools`（到 `tools` 走内部 HTTP `http://tools:8000`）；`brain` 尚未上线，清单里也还没有 `grpcTokenFaaryBrain`。
 
 ### `account` 哈希密钥（1）
