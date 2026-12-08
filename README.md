@@ -147,7 +147,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **对象存储（Cloudflare R2）**：`S3_BUCKET=faary-assets`、`AWS_DEFAULT_REGION=auto`，`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` 分别取 `agentAssetsR2KeyId` / `agentAssetsR2AccessKey` / `agentAssetsR2Endpoint`；超过 `AGENT_ASSETS_INLINE_CONTENT_LIMIT`（应用默认 4096 字节）的正文写 R2，其余内联在 Postgres。键映射见 [`SECRETS.md`](SECRETS.md)。
 - **gRPC 认证**：服务端校验 `AGENT_ASSETS_GRPC_TOKEN` ← `secrets/grpcTokenAgentAssets`（health 方法豁免）；当前清单里还没有调用方，后续 `agent-worker-activities` 接入时用 `agent-assets:50050` 并带同一个 token。
 - **Gotenberg**：`GOTENBERG_URL=http://gotenberg.facilities:3000`（与 `tools` / `website` 同名），跨命名空间调 `facilities` 的渲染服务；当前镜像（0.0.2）还没有读取它，下个版本接入渲染时使用。
-- **NetworkPolicy**：单独一份（未并入 `services-networkpolicy.yaml`），只放行同命名空间 `faary` → `50050`；不经 cloudflare 对外，VPC CNI 开启 network policy 后才生效。
+- **NetworkPolicy**：单独一份（未并入 `services-networkpolicy.yaml`），放行同命名空间 `faary` 与 `cloudflare` 命名空间 → `50050`（后者供 Cloudflare Tunnel connector 直接转发）；VPC CNI 开启 network policy 后才生效。
 - **尚无 headless Service**：当前 1 副本，客户端可用 `agent-assets:50050`；扩到多副本、需要客户端负载均衡时再按 `account` / `message` / `tools` 的方式加 headless（应用侧还要配 `round_robin`）。
 - **apply 前提**：Aurora 里要有 `agent_assets` 库与有权限的用户，且库里已 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移只建表与索引，有意不建扩展）；R2 里要有 `faary-assets` bucket；集群侧 Secret `secrets` 要已含上述 5 个新键。`faary` 是线上单元，只由人确认后执行 `./namespaces/faary/apply.sh`。细节与取舍见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md)。
 
