@@ -117,3 +117,7 @@ command:
 - 2026-12-04 合并上游的镜像 bump（`account:0.0.4` / `message:0.0.7` / `tools:0.0.4` / `website:0.0.3`）与 FastMoss / dev-reset 变量后重新渲染：三处服务镜像与 `website` 均为新 tag，`FASTMOSS_API_KEY` 只出现在 `tools`、`DEV_RESET_COMMAND_ENABLED` 只出现在 `message`；client 与 server dry-run 通过（见 [note](2026-12-04-bump-faary-services-fastmoss-dev-reset.md)）；
 - `bash -n namespaces/faary/apply.sh` 通过；
 - **未在线上 apply，也未拉取镜像**：init 迁移能否跑通、`APP_ENV=production` 的配置校验，以及 NetworkPolicy 的实际拦截效果（依赖 CNI），都要在人工应用后才会暴露。首次应用建议先看 init 容器日志（`kubectl -n faary logs deploy/account -c migrate`，另两个同理），再看主容器日志。
+
+## Related
+
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

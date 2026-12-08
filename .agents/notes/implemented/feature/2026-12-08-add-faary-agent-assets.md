@@ -81,3 +81,4 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

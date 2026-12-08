@@ -58,3 +58,7 @@ Status: implemented
 - **Cloudflare 的 100 秒请求超时与大小限制**：Temporal UI 正常使用远低于；超大 history 页面可能受限，用 API 分页兜底。
 - **NetworkPolicy 未单独验证**：拦截效果依赖集群的 network policy 实现；安全边界主要还是 ClusterIP + Access。
 - **该入口不经过 ALB/Ingress**：这是有意的例外（出站-only，不暴露节点）。将来若要求“所有入口都经 ingress controller”，需要把 UI 改挂到 ALB Ingress（同时用 Cognito/OIDC 或前置代理做登录）。
+
+## Related
+
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

@@ -10,8 +10,8 @@
 # 后续监控 / 发布 / 日志等模块按需接进同一个站点。
 #
 # 访问路径：浏览器 → Cloudflare（Public Hostname + Access）→ cloudflared
-# （cloudflare 命名空间）→ Service site:3000 → 本 Deployment。集群内只允许
-# cloudflare 访问 3000，见 site-networkpolicy.yaml。
+# （cloudflare 命名空间）→ Service site:3000 → 本 Deployment。集群内未配置
+# NetworkPolicy，任何 Pod 都能访问 3000，访问控制只在 Cloudflare Access。
 #
 # 镜像以 nonroot 运行，Dockerfile 里 PORT=3000；这里显式重复一次，作为
 # Service targetPort 的契约。3000 是非特权端口，所以可以正常 drop capabilities。

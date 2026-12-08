@@ -185,8 +185,9 @@ label_value=$(sed -n 's/^[[:space:]]*managed-by:[[:space:]]*\([^[:space:]#]*\).*
 # --list-prune 检查的类型：本单元可能声明过的类型。
 # 它只影响 --list-prune 能报出哪些类型，漏列只会少报候选，不会删除任何东西。
 # 新增资源类型时记得补一行。
-# 当前目录声明了 Namespace、Deployment、Service 与 NetworkPolicy；两个工作负载
-# 都不挂卷，没有 PVC 要管。
+# 当前目录声明了 Namespace、三个 Deployment 与三个 Service；三个工作负载都不挂卷，
+# 没有 PVC 要管。NetworkPolicy 已不再是本单元的清单对象，类型仍保留在 allowlist 里，
+# 是为了让 --list-prune 能列出集群里残留的旧策略，供人确认后手工删除。
 prune_allowlist=(
   core/v1/Namespace
   core/v1/Service

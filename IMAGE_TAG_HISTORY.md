@@ -28,7 +28,7 @@
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.12.0` | Tunnel connector，2 副本；2026-12-08 由 2026.11.2 升来 |
 | `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
 | `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.10` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.10 起白名单为 25 个键（新增 `override:worker-instructions` / `override:worker-think`，即 dispatcher 派发的 worker 子任务 agent 的指令与思考深度；`override:worker-think` 复用 think level 校验），think level 取值限定 `off` / `low` / `medium` / `high` / `max`，并对登记了 schema 的键做格式校验 |
-| `facilities` | `gotenberg` Deployment | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务（HTTP `:3000`）；2026-12-08 从 `faary` 迁来，由 `faary` 的 `tools` / `website` 通过 `http://gotenberg.facilities:3000` 调用，入站 NetworkPolicy 只放行 `faary` → 3000 |
+| `facilities` | `gotenberg` Deployment | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务（HTTP `:3000`）；2026-12-08 从 `faary` 迁来，由 `faary` 的 `tools` / `website` 通过 `http://gotenberg.facilities:3000` 调用 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
 

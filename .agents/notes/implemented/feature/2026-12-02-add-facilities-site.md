@@ -93,3 +93,4 @@ Status: implemented
 - Cloudflare Tunnel 的既有决策：[tunnel note](2026-11-29-add-cloudflare-tunnel.md)
 - think level 键的读取方：[think level note](2026-12-04-add-faary-agent-worker-think-level.md)
 - content override 键对所有会话生效：[global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

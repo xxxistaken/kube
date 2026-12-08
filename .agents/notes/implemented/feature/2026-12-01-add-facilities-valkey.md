@@ -62,3 +62,4 @@ Status: implemented
 - 镜像 tag：[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)
 - 单元说明：[`README.md`](../../../../README.md) 的「`facilities` 单元」一节
 - 应用边界：[非 development 不自动 apply](../process/2026-11-29-no-auto-apply-non-development.md)
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

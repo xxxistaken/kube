@@ -52,3 +52,7 @@ Status: implemented
 - **迁移窗口**：必须按上述顺序操作；先切 `faary` 而不先建 `facilities`，或提前删旧对象，都会让 PDF 渲染短暂失败（`tools` / `website` 拿到连接错误）。`apply.sh` 不删除对象，旧 `gotenberg` 不会自动消失，需要人工 `--list-prune` 后清理。
 - **回滚**：把清单移回 `faary`、`GOTENBERG_URL` 改回 `http://gotenberg:3000`，重新 `./namespaces/faary/apply.sh`；`facilities` 里的对象可保留（不影响）或在其 `--list-prune` 后删除。
 - **回滚的代价**：迁移完成后如果又搬回 `faary`，`facilities` 的 NetworkPolicy 与 `--list-prune` 需要一起改回，且要再走一次人工确认；因此这次迁移只在「渲染器属于工具单元」这个定位成立时才有意义。
+
+## Related
+
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

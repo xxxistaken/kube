@@ -31,3 +31,7 @@ Status: implemented
 - **没有 `/readyz`**：`website` 不连数据库，只配 `GET /healthz` 的 readiness / liveness——与 `account` / `message` / `tools` 的 `/readyz` 查库探针不同，不要照抄。
 - **网络策略只放行入站**：`website` 出站不受限，它要连 `account-headless` / `message-headless` 与 `tools:8000`；同命名空间规则里的 `50050` 端口对 `website` 没有意义（它只监听 8000），保留是为了与其它三个服务共用同一份策略。
 - **上线方式**：`faary` 为线上命名空间，需人工确认后执行 `./namespaces/faary/apply.sh`。
+
+## Related
+
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

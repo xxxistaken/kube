@@ -11,7 +11,6 @@ labels:
 
 resources:
   - namespace.yaml
-  - temporal-web-networkpolicy.yaml
   # account / message / tools：三个业务 HTTP+gRPC 服务，各自 Deployment + Service，
   # 主容器用镜像默认 ENTRYPOINT，init 容器用同镜像的 /usr/local/bin/migrate 跑迁移。
   - account.yaml
@@ -23,14 +22,10 @@ resources:
   # agent-assets：agent 资产服务（gRPC :50050），元数据与外部链接 URL 存
   # Postgres、Markdown 正文存 Cloudflare R2；init 容器用 agent-assets-migration 跑迁移。
   - agent-assets.yaml
-  # agent-assets 只接受同命名空间 faary 与 cloudflare 的 50050 入站。
-  - agent-assets-networkpolicy.yaml
   # 各服务的 headless Service（clusterIP: None；account / message / tools / shortlink /
   # agent-assets）：DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡；
   # 各服务的常规 ClusterIP Service 保持不变。
   - headless-services.yaml
-  # account / message / tools / website 只接受 cloudflare 的 8000 与同命名空间的 8000/50050 入站。
-  - services-networkpolicy.yaml
   # agent-worker 的五个业务 worker：同一镜像、不同 command，共用 ServiceAccount
   # agent-worker，各 1 副本；只有 activities 带 init 容器跑数据库迁移。
   # guest：承接 bridge 投给 guest 任务队列的游客对话。

@@ -76,3 +76,7 @@ headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊�
 - 合并 `origin/main` 的 `message` 0.0.5 后重新渲染，`message` 的 `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`、`ACCOUNT_STUB_ENABLED=false`，三处 headless Service 与常规 Service 并存（2026-12-01）；
 - 未在线上 apply，也没有验证实际 DNS 记录与 gRPC 客户端行为：应用之后在 `faary` 的 Pod 里跑 `nslookup account-headless.faary.svc.cluster.local` 才能确认返回的是 Pod 地址。
 - 2026-12-08 新增 `agent-assets-headless` 后重新渲染：该 Service 带 `clusterIP: None`、选择器 `app.kubernetes.io/name: agent-assets`、只含命名端口 `grpc 50050`；`kubectl apply --dry-run=client` 通过。
+
+## Related
+
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

@@ -3,7 +3,7 @@
 # 由 `faary` 的 `tools` 与 `website` 通过 `http://gotenberg.facilities:3000` 跨命名空间
 # 调用，不经 cloudflared 对外暴露。无持久化存储、无 Secret 依赖。
 #
-# 入站由同目录 gotenberg-networkpolicy.yaml 收紧到只允许 `faary` 命名空间访问 3000。
+# 未配置 NetworkPolicy：集群内任何 Pod 都能访问 3000。
 apiVersion: apps/v1
 kind: Deployment
 metadata:

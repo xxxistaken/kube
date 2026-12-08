@@ -24,3 +24,7 @@ Owner: faary
 
 - 只读校验：`kubectl kustomize namespaces/faary` 正常渲染 `shortlink` Deployment / Service、`shortlink-headless` Service 及 `services-allow-cloudflared` NetworkPolicy。
 - 集群侧操作由人确认后执行：先在 Aurora 创建 `faary_shortlink` 库/用户并在 `faary/secrets` 中写入 `rdsFaaryShortlinkUri`（以及确认 `grpcTokenFaaryShortlink` 已存在），再执行 `namespaces/faary/apply.sh`。
+
+## Related
+
+- NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。
