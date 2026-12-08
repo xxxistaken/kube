@@ -27,6 +27,18 @@
 #
 # 思考深度（0.0.11 起）：本进程注入 THINK_LEVEL 作为 worker 默认值，facilities 的
 # override:dispatcher-think 优先于它；映射与取值见下面环境变量的注释。
+#
+# 账号连接平台（0.0.19 起）：temporal__connect_account / temporal__list_account_connection
+# 的平台白名单增加 tiktok_shop（与 tiktok 是两条独立授权，只给 TikTok Shop 联盟数据）；
+# 工具层只做白名单校验，该平台能否真的授权取决于 tools 服务是否已部署并配置
+# TIKTOK_SHOP_APP_KEY / TIKTOK_SHOP_APP_SECRET / TIKTOK_SHOP_REDIRECT_URI。
+#
+# run 链接（0.0.19 起）：developer 回复末尾的 Temporal run 链接，在媒体消息的 caption 与
+# content 都为空时改为写进 caption，否则没有可展示的正文、链接会丢；纯文本与
+# 已有 caption 的媒体消息行为不变。
+#
+# 用量日志（0.0.19 起）：每轮 agent 结束记一行 `agent round usage`（输入 / 缓存命中 /
+# 输出 / 推理 token 数），只是日志，不改变 workflow 的命令序列。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -58,7 +70,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.18
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.19
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
