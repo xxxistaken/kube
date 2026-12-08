@@ -17,8 +17,8 @@
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.6` | 两处是同一镜像，必须一起改；2026-12-08 由 0.0.5 升来 |
 | `faary` | `shortlink` | init `migrate` + 主容器 | `faary/shortlink` | `0.0.1` | 两处是同一镜像，必须一起改；短链服务（HTTP `:8000` + gRPC `:50050`，库 `faary_shortlink`） |
 | `faary` | `website` | 主容器 | `faary/website` | `0.0.7` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-08 升至 0.0.7 |
-| `faary` | `agent-assets` | init `migrate` | `faary/agent-assets-migration` | `0.0.1` | golang-migrate v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），只在这个 Deployment 的 init 容器；与主镜像各自一条版本线 |
-| `faary` | `agent-assets` | 主容器 | `faary/agent-assets` | `0.0.2` | agent 资产服务，只暴露 gRPC `:50050`；元数据与内联正文存 Postgres 库 `agent_assets`，大正文存 Cloudflare R2 bucket `faary-assets` |
+| `faary` | `agent-assets` | init `migrate` | `faary/agent-assets-migration` | `0.0.2` | golang-migrate v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），只在这个 Deployment 的 init 容器；与主镜像各自一条版本线；0.0.2 把迁移文件从 `1-init.*` 改为 `1_init.*`（golang-migrate 只识别 `_` 分隔的 `{version}_{title}.up|down.sql`，连字符文件名会被忽略） |
+| `faary` | `agent-assets` | 主容器 | `faary/agent-assets` | `0.0.3` | agent 资产服务，只暴露 gRPC `:50050`；元数据与内联正文存 Postgres 库 `agent_assets`，大正文存 Cloudflare R2 bucket `faary-assets`；0.0.3 与 0.0.2 的服务代码相同，只随迁移文件名修正同步发布 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
 | `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
 | `development` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | 同上，本地集群 |
@@ -99,6 +99,8 @@
 | 2026-12-08 | `facilities` | `gotenberg/gotenberg` | `8` | `8` | 从 `faary` 迁到 `facilities`：Deployment + ClusterIP Service `gotenberg:3000` 整体移动，并新增只放行 `faary` → 3000 的 NetworkPolicy；`faary` 的 `tools` / `website` 的 `GOTENBERG_URL` 改为 `http://gotenberg.facilities:3000`。镜像 tag 不变，faary 里的旧对象需人确认后手工删除 | 见 [note](.agents/notes/implemented/architecture/2026-12-08-move-faary-gotenberg-to-facilities.md) |
 | 2026-12-08 | `faary` | `faary/agent-assets` | — | `0.0.2` | 新增 agent 资产服务（gRPC `:50050`，Postgres 库 `agent_assets` + Cloudflare R2 bucket `faary-assets`），首次入库；清单带 `agent-assets-migration` init 容器与放行 `faary` / `cloudflare` → 50050 的 NetworkPolicy | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
 | 2026-12-08 | `faary` | `faary/agent-assets-migration` | — | `0.0.1` | `agent-assets` 的 init 迁移镜像首次入库（golang-migrate v4.20.1，`-path /migrations`），由 init 容器 `migrate ... up` 在主容器启动前应用 | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
+| 2026-12-08 | `faary` | `faary/agent-assets` | `0.0.2` | `0.0.3` | 服务代码无变化（`service-0.0.2..service-0.0.3` 只改迁移文件名、文档与测试字符串），随迁移镜像 `0.0.2` 同轮发布，保证清单两个 tag 来自同一提交 `2dc7c36`；环境变量、Secret 键与 schema 表结构不变；未 apply（`faary` 非 development 单元，由人执行） | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
+| 2026-12-08 | `faary` | `faary/agent-assets-migration` | `0.0.1` | `0.0.2` | 修正迁移文件名：`1-init.*` 改为 golang-migrate 要求的 `1_init.*`；旧文件名不被解析器识别，`migrate -path /migrations up` 会找不到迁移、init 容器失败；schema 内容不变（仍是初始 `1_init`），只换 init 镜像 tag | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
 
 ## 记录规则
 

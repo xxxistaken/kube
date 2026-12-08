@@ -45,9 +45,11 @@ spec:
           type: RuntimeDefault
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
+        # 迁移文件名必须是 `{version}_{title}.{up|down}.sql`（下划线分隔）；
+        # 0.0.2 起改成了 `1_init.*`，0.0.1 里的 `1-init.*` 会被解析器忽略。
         # 变量名只用于 args 里的 $(...) 展开，迁移镜像本身不读它。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.1
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.2
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -72,7 +74,7 @@ spec:
                 - ALL
       containers:
         - name: agent-assets
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.3
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc
@@ -122,7 +124,7 @@ spec:
                   key: agentAssetsR2Endpoint
             # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务，跨命名空间
             # 短名，解析成 gotenberg.facilities.svc.cluster.local）。变量名与
-            # tools / website 统一为 GOTENBERG_URL；当前镜像（0.0.2）还不读它，
+            # tools / website 统一为 GOTENBERG_URL；当前镜像（0.0.3）还不读它，
             # 下个版本接入渲染时使用。
             - name: GOTENBERG_URL
               value: "http://gotenberg.facilities:3000"

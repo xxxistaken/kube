@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引用的资产保存下来，不能继续塞进 worker 的临时文件或会话记录。对应的项目 `faary.ai/agent-assets`（独立的 Go 仓库）已经具备可部署形态：Go 写的 gRPC 服务，元数据与阈值内的正文存 Postgres，超阈值的大正文写 Cloudflare R2；镜像 `faary/agent-assets:0.0.2` 与迁移镜像 `faary/agent-assets-migration:0.0.1` 已在 ECR。
+agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引用的资产保存下来，不能继续塞进 worker 的临时文件或会话记录。对应的项目 `faary.ai/agent-assets`（独立的 Go 仓库）已经具备可部署形态：Go 写的 gRPC 服务，元数据与阈值内的正文存 Postgres，超阈值的大正文写 Cloudflare R2；镜像 `faary/agent-assets` 与迁移镜像 `faary/agent-assets-migration` 已在 ECR（当前 tag 见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)）。
 
 本仓库此前没有它的任何清单。同时用户在集群侧给 `faary/secrets` 补了 5 个键：`rdsAgentAssetsUri`（库 `agent_assets` 的连接串）、`grpcTokenAgentAssets`（gRPC Bearer token）与 `agentAssetsR2KeyId` / `agentAssetsR2AccessKey` / `agentAssetsR2Endpoint`（R2 的 S3 兼容凭据与 endpoint）。需要把这些键接进一个可在 `faary` 单元 apply 的工作负载。
 
@@ -13,7 +13,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 ## Decision
 
 1. **新增 `namespaces/faary/agent-assets.yaml`**：一个 `Deployment`（`agent-assets`，`replicas: 1`，标签 `part-of: faary` / `component: api`）+ 一个 ClusterIP `Service`（只暴露 `grpc 50050`）。镜像自带 ENTRYPOINT（`/app/agent-assets`，distroless nonroot），主容器不覆盖 `command`；不写 `serviceAccountName`，Pod 使用命名空间的 `default`。
-2. **init 容器跑迁移**：`migrate` 用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT `migrate -path /migrations`），`args: [-database, $(RDS_AGENT_ASSETS_URI), up]`；环境变量 `RDS_AGENT_ASSETS_URI` 取 `secrets/rdsAgentAssetsUri`。变量名只用于 args 展开，迁移镜像本身不读它；这样与 `agent-worker-activities` 的 `RDS_AGENT_WORKER_URI` 写法一致。
+2. **init 容器跑迁移**：`migrate` 用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.2`（golang-migrate v4.20.1，ENTRYPOINT `migrate -path /migrations`），`args: [-database, $(RDS_AGENT_ASSETS_URI), up]`；环境变量 `RDS_AGENT_ASSETS_URI` 取 `secrets/rdsAgentAssetsUri`。变量名只用于 args 展开，迁移镜像本身不读它；这样与 `agent-worker-activities` 的 `RDS_AGENT_WORKER_URI` 写法一致。
 3. **主容器环境变量**（键义见 [`SECRETS.md`](../../../../SECRETS.md)）：
 
 | 变量 | 值 |
@@ -28,7 +28,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 | `AWS_ENDPOINT_URL_S3` | `secrets/agentAssetsR2Endpoint` |
 | `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
 
-`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.2）还没有读取它，下个版本接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
+`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.3）还没有读取它，下个版本接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
 4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，放行同命名空间 `faary` 与 `cloudflare` 命名空间 → TCP 50050：前者是命名空间内部的 gRPC 调用方，后者让 Cloudflare Tunnel connector 直接把流量转发到 `agent-assets:50050`。不并入 `services-networkpolicy.yaml`（那份策略的 8000 规则对只有 gRPC 的 agent-assets 没有意义）。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
@@ -37,7 +37,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 
 ## 部署前提
 
-- Aurora 里已有库 `agent_assets` 与有权限的用户。init 迁移只建表和索引，**不建库、不建扩展**；`1-init.up.sql` 明确要求先 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移有意不建，避免要求过高权限）。库或扩展缺失时 init 容器失败，主容器不会启动。
+- Aurora 里已有库 `agent_assets` 与有权限的用户。init 迁移只建表和索引，**不建库、不建扩展**；`1_init.up.sql` 明确要求先 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移有意不建，避免要求过高权限）。迁移文件名按 golang-migrate 的 `{version}_{title}` 用 `_` 分隔，用 `-` 会被解析器忽略、导致 init 容器找不到迁移而失败。库或扩展缺失时 init 容器同样失败，主容器不会启动。
 - R2 里已有 bucket `faary-assets`；endpoint 形如 `https://<account-id>.r2.cloudflarestorage.com`，region 固定 `auto`。
 - 集群侧 `faary/secrets` 已含上述 5 个键。缺 `grpcTokenAgentAssets` / `rdsAgentAssetsUri` 会让 Pod 卡在 `CreateContainerConfigError`；缺 `agentAssetsR2*` 时服务能起，但写大正文会失败。
 - `faary` 是线上单元，按工作区应用边界只由人确认后执行 `./namespaces/faary/apply.sh`；本次没有 apply 任何对象。
@@ -73,6 +73,6 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 ## Related
 
 - [`SECRETS.md`](../../../../SECRETS.md)：5 个新键的键义、消费方与轮换方式。
-- [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：`faary/agent-assets` 0.0.2 与 `faary/agent-assets-migration` 0.0.1 的登记。
+- [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：`faary/agent-assets` 与 `faary/agent-assets-migration` 的当前 tag 与升级历史。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
