@@ -26,7 +26,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 | `AWS_SECRET_ACCESS_KEY` | `secrets/agentAssetsR2AccessKey` |
 | `AWS_DEFAULT_REGION` | `auto`（固定值，R2 的约定） |
 | `AWS_ENDPOINT_URL_S3` | `secrets/agentAssetsR2Endpoint` |
-| `AGENT_ASSETS_CDN_PREFIX` | `https://gateway.faary.ai/s/`（固定值，资产对外地址前缀；见 [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md)） |
+| `AGENT_ASSETS_CDN_PREFIX` | `https://faary.ai/s/`（固定值，资产对外地址前缀；2026-12-09 前为 `https://gateway.faary.ai/s/`；见 [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md) 与 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)） |
 | `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
 
 `GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.6）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。

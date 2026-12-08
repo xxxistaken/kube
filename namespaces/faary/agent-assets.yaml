@@ -7,9 +7,9 @@
 #
 # 读取地址：ReadMarkdown 优先用 address.key；key 为空时把 address.cdn_address
 # 去掉 AGENT_ASSETS_CDN_PREFIX 前缀后的剩余部分当作 key。清单把前缀设为
-# https://gateway.faary.ai/s/，服务返回的 cdn_address 就是
-# `https://gateway.faary.ai/s/<资产 key>`；客户端传 key 或 cdn_address 任一个
-# 都能读回，两者都传时 key 优先。
+# https://faary.ai/s/（2026-12-09 起，此前是 https://gateway.faary.ai/s/），
+# 服务返回的 cdn_address 就是 `https://faary.ai/s/<资产 key>`；客户端传 key 或
+# cdn_address 任一个都能读回，两者都传时 key 优先。
 #
 # 0.0.6 起 ReadMarkdownRequest.meta_only=true 只返回元数据：完成地址解析、
 # 元数据查询、markdown 类型与过期校验后直接返回，跳过 R2 正文读取，content
@@ -116,9 +116,11 @@ spec:
             # 资产对外地址前缀：cdn_address = <归一化前缀><资产 key>。末尾斜杠由
             # 应用归一化（去尾斜杠再加一个），本值与归一化结果相同。回退按同一
             # 前缀剥离，换前缀后旧 cdn_address 不再能作为回退输入、需改用 key。
-            # gateway.faary.ai 的路由由 Cloudflare 侧提供，不在本仓库。
+            # faary.ai/s/ 的路由不在本仓库。2026-12-09 探测：/s/<key> 仍被
+            # website 的 locale 跳转接管（307 → /en/s/<key>，最终应用 404），
+            # 旧前缀 gateway.faary.ai 同样如此；资产路由就绪前地址打不开。
             - name: AGENT_ASSETS_CDN_PREFIX
-              value: "https://gateway.faary.ai/s/"
+              value: "https://faary.ai/s/"
             # Cloudflare R2（S3 兼容）：服务只读 S3_BUCKET / S3_PREFIX，凭据、区域
             # 与 endpoint 由 AWS SDK 的默认链读取，因此注入下面四项。
             # R2 固定用 `auto` 作为 region；endpoint 形如

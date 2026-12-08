@@ -14,7 +14,7 @@ Status: implemented
 
 1. **只升主镜像**：`faary/agent-assets` `0.0.4` → `0.0.5`。迁移镜像保持 `faary/agent-assets-migration:0.0.3`：上游 `migration-0.0.3` 已指向 `789ad8d`（与 `service-0.0.4` 同一提交），`service-0.0.4..service-0.0.5` 没有改 `migrations/`，没有可升的迁移版本。清单只改一处 `image` 并新增一个环境变量，`replicas`、探针、NetworkPolicy、Service 与 Secret 引用都不变。
 2. **读取语义按上游约定**：`address.key` 优先；仅当它为空时，把 `address.cdn_address` 去掉首尾空白、剥掉归一化的 `AGENT_ASSETS_CDN_PREFIX`（末尾带一个 `/`）前缀，剩余部分当作 key。前缀为空或不匹配时行为与以前一致（`InvalidArgument: address.key is required`）。推导出的 key 走与 `address.key` 相同的 `decodeAssetKey` 校验：格式非法返回 `InvalidArgument`，格式合法但不存在返回 `NotFound`；两者都传时只看 `key`，不校验一致性。protobuf 契约不变，没有重新生成代码。
-3. **同轮在清单里配置 `AGENT_ASSETS_CDN_PREFIX=https://gateway.faary.ai/s/`**：这个前缀同时用于生成 `cdn_address` 与回退时剥离（同一个归一化值），因此配置后 0.0.5 的回退在现网生效：客户端可以原样保存并回传 `cdn_address`，也可以继续只传 `key`。值末尾带 `/`，应用的 `normalizeCDNPrefix` 会去掉尾部斜杠再补一个，归一化结果仍是 `https://gateway.faary.ai/s/`；`cdn_address` 形如 `https://gateway.faary.ai/s/<资产 key>`。`gateway.faary.ai` 的路由由 Cloudflare 侧提供，不在本仓库；集群侧只负责生成地址，能否真正取到内容取决于该路由的配置。
+3. **同轮在清单里配置 `AGENT_ASSETS_CDN_PREFIX`**：这个前缀同时用于生成 `cdn_address` 与回退时剥离（同一个归一化值），因此配置后 0.0.5 的回退在现网生效：客户端可以原样保存并回传 `cdn_address`，也可以继续只传 `key`。值末尾带 `/`，应用的 `normalizeCDNPrefix` 会去掉尾部斜杠再补一个；`cdn_address` 形如 `<前缀><资产 key>`。前缀值自 2026-12-09 起是 `https://faary.ai/s/`（本 note 交付时为 `https://gateway.faary.ai/s/`，切换过程见 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)）。该路径的路由由 Cloudflare 侧提供，不在本仓库；集群侧只负责生成地址，能否真正取到内容取决于该路由的配置。
 4. **无 Secret 键与 schema 变化**：前缀是普通环境变量（不是 Secret），`SECRETS.md` 与集群侧 `faary/secrets` 不需要改；没有新迁移，init 容器不重新跑任何版本。
 5. **登记与同步**：`IMAGE_TAG_HISTORY.md` 更新当前 tag 并追加一条历史（含新增环境变量）；`README.md` 增加「读取地址与 CDN 前缀」说明、把 Gotenberg 未读取的版本事实改成 0.0.5；[初装 note](2026-12-08-add-faary-agent-assets.md) 同步环境变量表与 Gotenberg 版本事实并链到本 note；清单头注释写清前缀、`cdn_address` 形状与回退条件。
 
@@ -32,8 +32,8 @@ Status: implemented
 
 ## Consequences
 
-- apply 后 Pod 换成 0.0.5，`SaveMarkdown` / `CreateExternalLink` 返回的 `cdn_address` 从空变成 `https://gateway.faary.ai/s/<资产 key>`；`ReadMarkdown` 的 `cdn_address` 回退同时生效。地址能否实际访问取决于 Cloudflare 侧 `gateway.faary.ai` 的路由，本仓库不配置它。
-- 客户端可以原样保存并回传 `cdn_address`，不必知道前缀；但换前缀后旧前缀的地址不再能作为回退输入，需要改用 key 或改写地址（上游约定的环境级限制）。
+- apply 后 Pod 换成 0.0.5，`SaveMarkdown` / `CreateExternalLink` 返回的 `cdn_address` 从空变成 `<前缀><资产 key>`（当前前缀 `https://faary.ai/s/`，本 note 交付时为 `https://gateway.faary.ai/s/`）；`ReadMarkdown` 的 `cdn_address` 回退同时生效。地址能否实际访问取决于 Cloudflare 侧该前缀路径的路由，本仓库不配置它。
+- 客户端可以原样保存并回传 `cdn_address`，不必知道前缀；但换前缀后旧前缀的地址不再能作为回退输入，需要改用 key 或改写地址（上游约定的环境级限制）。这一点在 2026-12-09 换前缀时实际发生：`https://gateway.faary.ai/s/<key>` 形式的存量地址需要改用 `key`，见 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)。
 - 回退不做 key 与 `cdn_address` 的交叉校验；`cdn_address` 不匹配时错误信息仍是 `address.key is required`，没有新增错误码，调用方需要知道回退规则才能理解。
 - 回滚到 0.0.4 安全：没有 schema 变化，migration 仍是 0.0.3，也没有新增写入路径；只需把 tag 改回并重新 apply。
 - 本次未 apply；`faary` 是线上单元，按应用边界由人确认后执行 `./namespaces/faary/apply.sh`。
@@ -44,7 +44,7 @@ Status: implemented
 
 - `kubectl kustomize namespaces/faary`：渲染出 `agent-assets:0.0.5`，init 仍是 `agent-assets-migration:0.0.3`，args 保留 `$(RDS_AGENT_ASSETS_URI)`；
 - `kubectl diff -k namespaces/faary -n faary`：只读执行成功（本地集群没有 faary 业务对象，diff 全为新增）；
-- 清单新增 `AGENT_ASSETS_CDN_PREFIX=https://gateway.faary.ai/s/`（普通值，无 Secret 引用）；其余 env 与 Secret 键不变，与 `SECRETS.md` 一致；
+- 清单新增 `AGENT_ASSETS_CDN_PREFIX`（普通值，无 Secret 引用；当时为 `https://gateway.faary.ai/s/`，2026-12-09 改为 `https://faary.ai/s/`）；其余 env 与 Secret 键不变，与 `SECRETS.md` 一致；
 
 生产集群的 `kubectl diff -k` 与真正 apply 由人用正确 context 执行。
 
