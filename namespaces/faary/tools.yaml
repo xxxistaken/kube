@@ -217,6 +217,14 @@ spec:
             # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务）
             - name: GOTENBERG_URL
               value: "http://gotenberg.facilities:3000"
+            # shortlink 短链服务（gRPC 客户端负载均衡）
+            - name: SHORTLINK_GRPC_ADDR
+              value: dns:///shortlink-headless:50050
+            - name: SHORTLINK_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryShortlink
           readinessProbe:
             httpGet:
               path: /readyz
