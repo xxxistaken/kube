@@ -25,8 +25,9 @@ resources:
   - agent-assets.yaml
   # agent-assets 只接受同命名空间 faary 与 cloudflare 的 50050 入站。
   - agent-assets-networkpolicy.yaml
-  # 三个服务各自的 headless Service（clusterIP: None）：DNS 直接返回每个 Ready Pod
-  # 的地址，供 gRPC 客户端做客户端负载均衡；各服务的常规 ClusterIP Service 保持不变。
+  # 各服务的 headless Service（clusterIP: None；account / message / tools / shortlink /
+  # agent-assets）：DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡；
+  # 各服务的常规 ClusterIP Service 保持不变。
   - headless-services.yaml
   # account / message / tools / website 只接受 cloudflare 的 8000 与同命名空间的 8000/50050 入站。
   - services-networkpolicy.yaml

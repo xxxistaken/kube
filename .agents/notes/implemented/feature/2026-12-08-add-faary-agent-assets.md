@@ -32,7 +32,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，放行同命名空间 `faary` 与 `cloudflare` 命名空间 → TCP 50050：前者是命名空间内部的 gRPC 调用方，后者让 Cloudflare Tunnel connector 直接把流量转发到 `agent-assets:50050`。不并入 `services-networkpolicy.yaml`（那份策略的 8000 规则对只有 gRPC 的 agent-assets 没有意义）。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
-7. **暂不加 headless Service**：当前 1 副本，调用方写 `agent-assets:50050` 即可；扩到多副本、需要客户端负载均衡时再按 `account` / `message` / `tools` 的方式加 `agent-assets-headless` 并让客户端配 `round_robin`。
+7. **加 headless Service**：2026-12-08 在 `headless-services.yaml` 新增 `agent-assets-headless`（`clusterIP: None`，选择器与常规 Service 相同，只暴露 `grpc 50050`）。规则与 `account` / `message` / `tools` / `shortlink` 一致：常规 `agent-assets:50050` 保留给 Cloudflare 等不需要 Pod 粒度寻址的调用方；后续调用方需要按 Pod 分摊时用 `dns:///agent-assets-headless:50050` 并在应用侧配 `round_robin`。当前仍 1 副本，headless 暂时没有额外收益，是为接入调用方预留。NetworkPolicy 不变：headless 只改变寻址，入站仍是 Pod 的 `50050`，现有的 `agent-assets-allow-faary-cloudflared` 已覆盖。
 8. **登记与文档**：`kustomization.yaml` 加入两份清单；[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 登记两个 tag；[`SECRETS.md`](../../../../SECRETS.md) 登记 5 个新键（当前 `faary/secrets` 共 41 个）；`README.md` 与 `PROJECT_STRUCTURE.md` 更新服务与库列表。
 
 ## 部署前提
@@ -50,7 +50,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - **并入 `services-networkpolicy.yaml`**：放弃。共享策略的规则围绕 8000 端口与四个对外 HTTP 服务，agent-assets 只有 gRPC 50050；单开一份策略能把「faary 内部 + cloudflare connector」这两个来源写清楚。
 - **暂不配探针**：放弃。服务专门注册了不校验 token 的 health 服务供探针使用，`replicas: 1` 且后续会被 worker 调用，没有 readiness 会让 Service 在进程未就绪时也转发。
 - **共用 `agent-worker` 的 ServiceAccount**：放弃。用户确认该服务不需要 ServiceAccount，且 R2 凭据来自 Secret，挂上 worker 的 SA 只会让它继承一份用不到的 IAM 权限；用命名空间 `default` 权限最小。
-- **现在就用 `dns:///agent-assets-headless:50050`**：放弃。1 副本没有负载均衡收益，却多一个对象与一条地址约定；扩展时再加。
+- **把 headless Service 追加进 `agent-assets.yaml`**：保持一个服务一个文件的直觉，但 `faary` 的 headless 统一放在 `headless-services.yaml`（与 account / message / tools / shortlink 一致），同类对象集中一份文件便于一起 review；agent-assets 的常规 Service 仍在原文件。落选。
 
 ## Testing
 
@@ -76,5 +76,6 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [`SECRETS.md`](../../../../SECRETS.md)：5 个新键的键义、消费方与轮换方式。
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：`faary/agent-assets` 与 `faary/agent-assets-migration` 的当前 tag 与升级历史。
 - [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)：Markdown 正文只存 S3 的 schema 迁移、发布顺序与存量数据检查。
+- [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。

@@ -18,6 +18,8 @@ Status: implemented
 | `message-headless` | `app.kubernetes.io/name: message` | 同上 |
 | `tools-headless` | `app.kubernetes.io/name: tools` | 同上 |
 
+2026-12-08 起同一份文件里还包含 `shortlink-headless`（`http` 8000 / `grpc` 50050，见 [shortlink note](../feature/2026-12-08-add-faary-shortlink-service.md)）与 `agent-assets-headless`（只暴露 `grpc` 50050，见 [agent-assets note](../feature/2026-12-08-add-faary-agent-assets.md)）。它们沿用下面的共同约定；`agent-assets` 没有 HTTP 端口，所以只暴露 gRPC。
+
 四条共同约定：
 
 1. **与常规 Service 并存**：`account` / `message` / `tools` 三个 ClusterIP Service 原样保留、名称不变，headless 是给需要按 Pod 粒度连接的调用方的另一个入口。Cloudflare Tunnel 指向的 `*.faary.svc.cluster.local:8000` 继续走常规 Service；`message` 调 account 的 `ACCOUNT_GRPC_ADDR` 在同批之后（2026-12-01，`message` 0.0.5）改为 `dns:///account-headless:50050`。
@@ -73,3 +75,4 @@ headless Service 只负责“让 DNS 返回多个 Pod 地址”，是否分摊�
 - `agent-worker-activities` 新增 `TOOLS_SERVICE=tools-headless:50050` 后重新渲染，渲染结果里该值为 `tools-headless:50050`，client dry-run 通过（2026-12-01）；
 - 合并 `origin/main` 的 `message` 0.0.5 后重新渲染，`message` 的 `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050`、`ACCOUNT_STUB_ENABLED=false`，三处 headless Service 与常规 Service 并存（2026-12-01）；
 - 未在线上 apply，也没有验证实际 DNS 记录与 gRPC 客户端行为：应用之后在 `faary` 的 Pod 里跑 `nslookup account-headless.faary.svc.cluster.local` 才能确认返回的是 Pod 地址。
+- 2026-12-08 新增 `agent-assets-headless` 后重新渲染：该 Service 带 `clusterIP: None`、选择器 `app.kubernetes.io/name: agent-assets`、只含命名端口 `grpc 50050`；`kubectl apply --dry-run=client` 通过。

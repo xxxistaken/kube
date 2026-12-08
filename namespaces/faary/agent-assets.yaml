@@ -182,7 +182,8 @@ spec:
   selector:
     app.kubernetes.io/name: agent-assets
   ports:
-    # 只有 gRPC；targetPort 按容器端口名引用。
+    # 只有 gRPC；targetPort 按容器端口名引用。需要 Pod 粒度寻址的调用方用
+    # headless-services.yaml 里的 agent-assets-headless（同样只暴露 grpc 50050）。
     - name: grpc
       port: 50050
       targetPort: grpc
