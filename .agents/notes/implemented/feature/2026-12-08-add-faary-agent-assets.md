@@ -29,7 +29,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 | `AGENT_ASSETS_CDN_PREFIX` | `https://gateway.faary.ai/s/`（固定值，资产对外地址前缀；见 [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md)） |
 | `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
 
-`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.5）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
+`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.6）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
 4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，放行同命名空间 `faary` 与 `cloudflare` 命名空间 → TCP 50050：前者是命名空间内部的 gRPC 调用方，后者让 Cloudflare Tunnel connector 直接把流量转发到 `agent-assets:50050`。不并入 `services-networkpolicy.yaml`（那份策略的 8000 规则对只有 gRPC 的 agent-assets 没有意义）。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
@@ -68,7 +68,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - **好处**：agent 资产有了独立归属——数据库、R2 bucket、gRPC token 与迁移线都不与其它服务共享；资产服务重启或扩容不影响 worker。
 - **代价**：`faary/secrets` 新增 5 个键（当前共 41 个）；多一个 Deployment 与 NetworkPolicy 要 review；R2 的两套凭据（`tools` 与 `agent-assets`）需要分别轮换，不能用同一份。
 - **前提缺口**：清单不建数据库、不建 `uuid-ossp` 扩展、不建 bucket；这三项任一缺失都会让服务起不来或让 Markdown 读写失败，见「部署前提」。
-- **前瞻性变量**：`GOTENBERG_URL` 当前镜像（0.0.5）仍未读取，接入渲染时才生效；届时若清单里的键名与代码不一致，渲染调用会静默回退/失败。
+- **前瞻性变量**：`GOTENBERG_URL` 当前镜像（0.0.6）仍未读取，接入渲染时才生效；届时若清单里的键名与代码不一致，渲染调用会静默回退/失败。
 - **回滚**：从 `kustomization.yaml` 去掉两份清单并重新 apply 不会删除对象（`apply.sh` 不 prune）；需要人工 `kubectl -n faary delete deploy/agent-assets svc/agent-assets networkpolicy/agent-assets-allow-faary-cloudflared`。删库/删 bucket 属于数据操作，不在回滚范围内。
 - **0.0.4 的 schema 回退**：回滚主镜像到 0.0.3 前必须先跑 `migrate ... down 1` 恢复 `content_s3_key`（down 会按 `markdown/<key>` 回填），否则旧代码查询缺列；详见 [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)。
 
@@ -78,6 +78,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：`faary/agent-assets` 与 `faary/agent-assets-migration` 的当前 tag 与升级历史。
 - [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)：Markdown 正文只存 S3 的 schema 迁移、发布顺序与存量数据检查。
 - [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md)：`ReadMarkdown` 的 `cdn_address` 回退与 `AGENT_ASSETS_CDN_PREFIX` 的取值。
+- [0.0.6 升级 note](2026-12-08-upgrade-faary-agent-assets-meta-only.md)：`ReadMarkdownRequest.meta_only` 只读元数据、跳过 R2 正文读取。
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。

@@ -11,6 +11,10 @@
 # `https://gateway.faary.ai/s/<资产 key>`；客户端传 key 或 cdn_address 任一个
 # 都能读回，两者都传时 key 优先。
 #
+# 0.0.6 起 ReadMarkdownRequest.meta_only=true 只返回元数据：完成地址解析、
+# 元数据查询、markdown 类型与过期校验后直接返回，跳过 R2 正文读取，content
+# 为空；错误语义（InvalidArgument / NotFound）与默认 false 时的行为都不变。
+#
 # 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
 # command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
 # golang-migrate v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），这里补
@@ -84,7 +88,7 @@ spec:
                 - ALL
       containers:
         - name: agent-assets
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.5
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.6
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc
