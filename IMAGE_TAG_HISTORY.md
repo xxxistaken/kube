@@ -14,8 +14,9 @@
 | `faary` | `agent-worker-activities` | init `migrate` | `faary/agent-worker-migration` | `0.0.3` | golang-migrate v4.20.1，`agent_worker` 库专用（`agent-assets` 另用自己的迁移镜像）；0.0.2 更新 guest 会话 schema，0.0.3 增加 `trigger_message` 与登录用户 dispatch history 的 uid 唯一索引 |
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.9` | 两处是同一镜像，必须一起改；2026-12-08 由 0.0.8 升来 |
-| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来（新增数据表、SMTP 邮件、R2 与 Gotenberg 接入） |
-| `faary` | `website` | 主容器 | `faary/website` | `0.0.6` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-07 升至 0.0.6 |
+| `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.6` | 两处是同一镜像，必须一起改；2026-12-08 由 0.0.5 升来 |
+| `faary` | `shortlink` | init `migrate` + 主容器 | `faary/shortlink` | `0.0.1` | 两处是同一镜像，必须一起改；短链服务（HTTP `:8000` + gRPC `:50050`，库 `faary_shortlink`） |
+| `faary` | `website` | 主容器 | `faary/website` | `0.0.7` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-08 升至 0.0.7 |
 | `faary` | `agent-assets` | init `migrate` | `faary/agent-assets-migration` | `0.0.1` | golang-migrate v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），只在这个 Deployment 的 init 容器；与主镜像各自一条版本线 |
 | `faary` | `agent-assets` | 主容器 | `faary/agent-assets` | `0.0.2` | agent 资产服务，只暴露 gRPC `:50050`；元数据与内联正文存 Postgres 库 `agent_assets`，大正文存 Cloudflare R2 bucket `faary-assets` |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
@@ -86,6 +87,9 @@
 | 2026-12-07 | `faary` | `faary/account` | `0.0.4` | `0.0.5` | 未记录（用户要求升级到 `0.0.5`） | 本次变更 |
 | 2026-12-07 | `faary` | `faary/message` | `0.0.7` | `0.0.8` | 未记录（用户要求升级到 `0.0.8`） | 本次变更 |
 | 2026-12-08 | `faary` | `faary/message` | `0.0.8` | `0.0.9` | 未记录（用户要求升级到 `0.0.9`） | 本次变更 |
+| 2026-12-08 | `faary` | `faary/shortlink` | — | `0.0.1` | 新增短链服务 `shortlink`（Deployment + ClusterIP/headless Service，HTTP `:8000` + gRPC `:50050`，init `migrate` 连接 `faary_shortlink` 库） | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-shortlink-service.md) |
+| 2026-12-08 | `faary` | `faary/website` | `0.0.6` | `0.0.7` | 未记录（用户要求升级到 `0.0.7`） | 本次变更 |
+| 2026-12-08 | `faary` | `faary/tools` | `0.0.5` | `0.0.6` | 未记录（用户要求升级到 `0.0.6`） | 本次变更 |
 | 2026-12-08 | `cloudflare` | `cloudflare/cloudflared` | `2026.11.2` | `2026.12.0` | 上游 12 个 commit（GitHub compare `2026.11.2...2026.12.0`）：账号区域变更后的重连会先重新拉取 bootstrap 元数据并刷新 QUIC 的 SNI（TUN-11062），边缘返回的 `RateLimitExceeded`（tunnel 连接数上限）改为按永久错误处理并给出明确报错、不再继续重试（TUN-11063），新增 bootstrap 与 region-change 指标（TUN-11366），更新 distroless 基础镜像 digest；清单只换 tag，参数（`--no-autoupdate`、`--metrics 0.0.0.0:2000`）、`TUNNEL_TOKEN`、`/ready` 探针与 2 副本不变；未 apply（非 development 单元由人执行） | 本次变更 |
 | 2026-12-07 | `faary` | `faary/agent-worker` | `0.0.14` | `0.0.15` | bridge 的 OAuth 完成事件轮询迁移到 `ToolEventService`：`ClaimToolEvent(event_types=["oauth.completed"])` / `AckToolEvent` / `FailToolEvent`，事件正文从 `payload_json` 解析，非 `oauth.completed` 类型直接 `FailToolEvent(retryable=false)` 丢弃；清单只换五处 tag，环境变量与 migration（仍 `0.0.3`）不变，需与 tools `0.0.5`（含 `ToolEventService` 与 `000005_tool_events` 迁移）配对 | 见 [note](.agents/notes/implemented/feature/2026-12-06-add-faary-agent-worker-trigger-oauth.md) |
 | 2026-12-07 | `faary` | `faary/agent-worker` | `0.0.16` | `0.0.17` | facilities 内容覆盖取消 developer 门控：`USE_FACILITIES` 成为唯一开关，dispatcher 指令、技能 description / instructions、guest 指令对所有会话（含 `uid=0` 游客）生效，`config:developer-list` 只剩 run 链接用途；清单只换五处 tag 并把 dispatcher / guest 的注释改成现状，无新环境变量、无新 Secret 键，migration 仍 `0.0.3`；0.0.17 改变了 workflow 的 activity 命令序列，在途 workflow 重放会报非确定性错误，发布前先 drain / terminate | 见 [global override note](.agents/notes/implemented/architecture/2026-12-07-faary-facilities-content-override-global.md) |

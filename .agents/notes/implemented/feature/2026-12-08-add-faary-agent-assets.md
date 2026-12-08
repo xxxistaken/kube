@@ -33,7 +33,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，只放行同命名空间 `faary` → TCP 50050；不并入 `services-networkpolicy.yaml`（那份策略的 cloudflare → 8000 规则对只有 gRPC 的 agent-assets 没有意义），也不经 cloudflare 对外。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
 7. **暂不加 headless Service**：当前 1 副本，调用方写 `agent-assets:50050` 即可；扩到多副本、需要客户端负载均衡时再按 `account` / `message` / `tools` 的方式加 `agent-assets-headless` 并让客户端配 `round_robin`。
-8. **登记与文档**：`kustomization.yaml` 加入两份清单；[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 登记两个 tag；[`SECRETS.md`](../../../../SECRETS.md) 登记 5 个新键并把 `faary/secrets` 计数从 33 改为 38；`README.md` 与 `PROJECT_STRUCTURE.md` 更新服务与库列表。
+8. **登记与文档**：`kustomization.yaml` 加入两份清单；[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 登记两个 tag；[`SECRETS.md`](../../../../SECRETS.md) 登记 5 个新键（当前 `faary/secrets` 共 41 个）；`README.md` 与 `PROJECT_STRUCTURE.md` 更新服务与库列表。
 
 ## 部署前提
 
@@ -65,7 +65,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 ## Consequences
 
 - **好处**：agent 资产有了独立归属——数据库、R2 bucket、gRPC token 与迁移线都不与其它服务共享；资产服务重启或扩容不影响 worker。
-- **代价**：`faary/secrets` 从 33 个键增加到 38 个；多一个 Deployment 与 NetworkPolicy 要 review；R2 的两套凭据（`tools` 与 `agent-assets`）需要分别轮换，不能用同一份。
+- **代价**：`faary/secrets` 新增 5 个键（当前共 41 个）；多一个 Deployment 与 NetworkPolicy 要 review；R2 的两套凭据（`tools` 与 `agent-assets`）需要分别轮换，不能用同一份。
 - **前提缺口**：清单不建数据库、不建 `uuid-ossp` 扩展、不建 bucket；这三项任一缺失都会让服务起不来或写大正文失败，见「部署前提」。
 - **前瞻性变量**：`GOTENBERG_URL` 当前镜像未读取，下个版本接入渲染时才生效；届时若清单里的键名与代码不一致，渲染调用会静默回退/失败。
 - **回滚**：从 `kustomization.yaml` 去掉两份清单并重新 apply 不会删除对象（`apply.sh` 不 prune）；需要人工 `kubectl -n faary delete deploy/agent-assets svc/agent-assets networkpolicy/agent-assets-allow-faary`。删库/删 bucket 属于数据操作，不在回滚范围内。

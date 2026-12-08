@@ -34,7 +34,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.5
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.6
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -59,7 +59,7 @@ spec:
                 - ALL
       containers:
         - name: tools
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.5
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -156,6 +156,16 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: tiktokCredentialEncryptionKey
+            # TikTok Shop 开放平台
+            - name: TIKTOK_SHOP_APP_KEY
+              value: "6m1mq3419uokn"
+            - name: TIKTOK_SHOP_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: tiktokShopAppSecret
+            - name: TIKTOK_SHOP_REDIRECT_URI
+              value: "https://api.faary.ai/v1/connectors/tiktok-shop/oauth/callback"
             - name: INSTAGRAM_APP_ID
               valueFrom:
                 secretKeyRef:
@@ -207,6 +217,16 @@ spec:
             # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务）
             - name: GOTENBERG_URL
               value: "http://gotenberg.facilities:3000"
+            # shortlink 短链服务（gRPC 客户端负载均衡）
+            - name: SHORTLINK_GRPC_ADDR
+              value: dns:///shortlink-headless:50050
+            - name: SHORTLINK_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryShortlink
+            - name: SHORT_LINK_BASE_URL
+              value: "https://api.faary.ai"
           readinessProbe:
             httpGet:
               path: /readyz

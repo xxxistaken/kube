@@ -71,7 +71,7 @@ helm upgrade --install temporal temporal \
 线上环境的事实（用户提供，依据与验收记录见 [note](.agents/notes/implemented/feature/2026-11-29-add-faary-temporal.md)）：
 
 - **集群**：AWS EKS，region `us-east-1`（口述常写作 `us-east1`，不是合法的 AWS region 名）。
-- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。业务库则按服务拆成 `agent_worker` / `faary_account` / `faary_message` / `faary_tools` / `agent_assets`（Temporal 都不碰；2026-11-30 之前的单一应用库 `faary` 已不再被任何清单引用）。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
+- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。业务库则按服务拆成 `agent_worker` / `faary_account` / `faary_message` / `faary_tools` / `faary_shortlink` / `agent_assets`（Temporal 都不碰；2026-11-30 之前的单一应用库 `faary` 已不再被任何清单引用）。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
 - **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 的数据库键见 [`SECRETS.md`](SECRETS.md) 与下文「`faary` 的 Secret `secrets` 与业务容器」一节。
 - **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
 - **Secret 注意**：`secrets` 里的值不能带结尾换行（`echo ... | base64` 会带上），否则 Temporal 会报 `password authentication failed`；用 `printf` / `kubectl create secret --from-literal` 写入。
@@ -90,12 +90,12 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（38 个键：数据库 7、模型接入 4、gRPC 认证 4、`account` 哈希密钥 1、第三方集成 22）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（41 个键：数据库 8、模型接入 4、gRPC 认证 5、`account` 哈希密钥 1、第三方集成 23）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
 
 - **每个服务连自己的库时直接用对应的 URI 键**，不要再拿 host + 密码拼；`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量（`DB_HOST` 用明文 writer endpoint、`DB_PASSWORD` 取 `rdsAgentWorkerPassword`），init 迁移用 `rdsAgentWorkerUri`。逐键映射见 [`SECRETS.md`](SECRETS.md)。
 - **URI 的 host 必须是集群 writer endpoint**（`prod-1.cluster-…`），不是实例 endpoint `prod-1-instance-1.…`：故障切换后实例 endpoint 会变成 reader，写入失败。与 Temporal 的两个 `connectAddr` 同一规则。
 - 密码含 `@` / `:` / `/` / `#` / `?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
-- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；五个业务 URI 各自独立轮换。
+- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；各业务 URI 各自独立轮换。
 - Secret 的值不能带结尾换行（`echo | base64` 会带上），用 `printf` / `--from-literal` 写入。
 - 环境变量不会热更新：改 Secret 之后要重启（或滚动更新）使用它的工作负载。
 - 值不得复制进清单、文档、日志或 Issue；本仓库只记录键名与形状。
