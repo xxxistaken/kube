@@ -34,7 +34,7 @@ Status: implemented
 
 - 每条 URI 的 host 必须是**集群 writer endpoint**（`prod-1.cluster-…`），不能是实例 endpoint（`prod-1-instance-1.…`）：实例 endpoint 在故障切换后会变成 reader，写入失败。
 - 密码里的 `@`、`:`、`/`、`#`、`?` 等字符必须按 URL 规则百分号编码；`rdsAgentWorkerPassword` 是原始密码，`rdsAgentWorkerUri` 里那份必须是编码后的形式。
-- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；四个业务 URI 各自独立轮换。
+- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；各业务 URI 各自独立轮换。
 - Secret 的值不能带结尾换行（`echo | base64` 会带上），用 `printf` / `kubectl create secret --from-literal` 写入；环境变量不热更新，改完要重启（或滚动更新）消费它的工作负载。
 - URI 与密码都只存在 Secret 里：不要复制进仓库、文档、日志或 Issue；本仓库只记录键名与形状。
 
@@ -51,9 +51,9 @@ Status: implemented
 
 ## Consequences
 
-- 每个服务只拿自己的凭据，`agent_worker` / `faary_account` / `faary_message` / `faary_tools` 的权限与轮换互相独立；三个 Go 服务的迁移也不再共用 `schema_migrations`。
+- 每个服务只拿自己的凭据，`agent_worker` / `faary_account` / `faary_message` / `faary_tools` 的权限与轮换互相独立；各 Go 服务的迁移也不再共用 `schema_migrations`。
 - 容器侧仍然只要一个 `secretKeyRef`，没有拼装代码；host、端口、库名、编码与 TLS 参数集中在 URI 里，改动只需更新 Secret 并重启工作负载。
-- `agent-worker-activities` 的 `DB_HOST` 与 Temporal 的两个 `connectAddr` 是三处独立的明文 endpoint：重建/替换 Aurora 集群时要同步改 values 的两个 `connectAddr`、`agent-worker-activities` 的 `DB_HOST`，以及 Secret 里四条业务 URI 的主机部分。
+- `agent-worker-activities` 的 `DB_HOST` 与 Temporal 的两个 `connectAddr` 是三处独立的明文 endpoint：重建/替换 Aurora 集群时要同步改 values 的两个 `connectAddr`、`agent-worker-activities` 的 `DB_HOST`，以及 Secret 里各业务 URI 的主机部分。
 - `rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须成对轮换，漏一个就会出现“迁移能连、应用连不上”（或反之）。
 - 该布局不做内容校验：写错 host、漏编码、带换行都只会在连接或迁移时报错（`password authentication failed`、URI 解析失败、连接超时）。排查时先看形状（下面的命令不会打印密码）：
 

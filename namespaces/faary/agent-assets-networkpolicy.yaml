@@ -1,0 +1,32 @@
+# 只允许同命名空间 `faary` 的 Pod 访问 agent-assets 的 gRPC 50050。
+#
+# agent-assets 只服务命名空间内部的 gRPC 调用方，不经 cloudflare 对外暴露，
+# 也没有 HTTP 端口，所以不放进 services-networkpolicy.yaml 的共享策略。
+#
+# NetworkPolicy 是“选中即隔离”：本策略一旦选中 agent-assets 的 Pod，除下列规则
+# 外的入站流量都会被拒绝。kubelet 发起的 gRPC 探针与 kubectl port-forward 属于
+# 节点发起的流量，按 NetworkPolicy 语义始终允许。
+#
+# - `kubernetes.io/metadata.name` 是 Kubernetes 1.21+ 自动打在 Namespace 上的标签；
+# - 只有在 VPC CNI 开启 network policy 后才会真正生效（默认关闭，未开启时该策略
+#   被忽略，届时集群内任何 Pod 都能访问 50050）；
+# - 本策略只限制入站；agent-assets 到 Aurora、Cloudflare R2 与
+#   gotenberg.facilities:3000 的出站不受影响。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-assets-allow-faary
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-assets
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: faary
+      ports:
+        - protocol: TCP
+          port: 50050

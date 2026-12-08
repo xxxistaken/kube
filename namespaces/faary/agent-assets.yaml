@@ -1,0 +1,175 @@
+# agent-assets：agent 资产服务（gRPC :50050）。对外部链接与 Markdown 正文提供
+# 创建 / 读取 / 列表；资产元数据与阈值内的正文存 Postgres 库 agent_assets，
+# 超过阈值（AGENT_ASSETS_INLINE_CONTENT_LIMIT，默认 4096 字节）的大正文写进
+# Cloudflare R2 的 bucket faary-assets（S3 兼容接口）。
+#
+# 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
+# command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
+# golang-migrate v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），这里补
+# `-database <uri>` 与子命令 `up`。迁移只挂在本 Pod：agent-assets 是该库唯一的
+# 读写方；扩到多副本时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动
+# 串行，已是最新则是 no-op。
+#
+# 前提：同命名空间存在 Secret `secrets`（rdsAgentAssetsUri / grpcTokenAgentAssets /
+# agentAssetsR2KeyId / agentAssetsR2AccessKey / agentAssetsR2Endpoint，键义见
+# SECRETS.md），由人在集群侧维护，不由本单元创建或回收。本服务不依赖集群的
+# IAM / Pod Identity（R2 走下面注入的显式凭据），因此不指定 serviceAccountName，
+# Pod 使用命名空间的 default。
+#
+# 跨单元依赖：GOTENBERG_URL 指向 facilities 单元的 gotenberg
+# （gotenberg.facilities:3000），渲染由该服务完成。facilities 不是 development
+# 单元，同样由人单独 apply。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-assets
+  labels:
+    app.kubernetes.io/name: agent-assets
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-assets
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-assets
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: api
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
+        # 变量名只用于 args 里的 $(...) 展开，迁移镜像本身不读它。
+        - name: migrate
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - -database
+            - "$(RDS_AGENT_ASSETS_URI)"
+            - up
+          env:
+            - name: RDS_AGENT_ASSETS_URI
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsAgentAssetsUri
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      containers:
+        - name: agent-assets
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 50050
+              protocol: TCP
+          env:
+            # 服务只监听 gRPC，没有 HTTP 端口；50050 与 account / message / tools
+            # 的 gRPC 端口一致，Service 也按这个端口暴露。
+            - name: AGENT_ASSETS_GRPC_ADDR
+              value: ":50050"
+            # 服务端校验入站 gRPC 的 Bearer token（grpc.health.v1.Health/* 豁免，
+            # 供下面的探针使用）。
+            - name: AGENT_ASSETS_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenAgentAssets
+            # 主容器与 init 迁移容器各自注入同一个 Secret 键，变量名按各自约定：
+            # 应用读 AGENT_ASSETS_DATABASE_URL，migrate 用 RDS_AGENT_ASSETS_URI。
+            - name: AGENT_ASSETS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsAgentAssetsUri
+            # Cloudflare R2（S3 兼容）：服务只读 S3_BUCKET / S3_PREFIX，凭据、区域
+            # 与 endpoint 由 AWS SDK 的默认链读取，因此注入下面四项。
+            # R2 固定用 `auto` 作为 region；endpoint 形如
+            # https://<account-id>.r2.cloudflarestorage.com，取自 Secret。
+            - name: S3_BUCKET
+              value: faary-assets
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2KeyId
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2AccessKey
+            - name: AWS_DEFAULT_REGION
+              value: auto
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2Endpoint
+            # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务，跨命名空间
+            # 短名，解析成 gotenberg.facilities.svc.cluster.local）。变量名与
+            # tools / website 统一为 GOTENBERG_URL；当前镜像（0.0.2）还不读它，
+            # 下个版本接入渲染时使用。
+            - name: GOTENBERG_URL
+              value: "http://gotenberg.facilities:3000"
+          # 服务注册了标准 grpc.health.v1.Health，空 service 名与
+          # agent_assets.v1.AgentAssetsService 都返回 SERVING；健康检查不校验 token，
+          # 所以直接用它做探针（gRPC 探针要求 Kubernetes >= 1.27）。
+          readinessProbe:
+            grpc:
+              port: 50050
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            grpc:
+              port: 50050
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-assets
+  labels:
+    app.kubernetes.io/name: agent-assets
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agent-assets
+  ports:
+    # 只有 gRPC；targetPort 按容器端口名引用。
+    - name: grpc
+      port: 50050
+      targetPort: grpc
+      protocol: TCP

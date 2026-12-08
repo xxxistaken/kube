@@ -71,7 +71,7 @@ helm upgrade --install temporal temporal \
 线上环境的事实（用户提供，依据与验收记录见 [note](.agents/notes/implemented/feature/2026-11-29-add-faary-temporal.md)）：
 
 - **集群**：AWS EKS，region `us-east-1`（口述常写作 `us-east1`，不是合法的 AWS region 名）。
-- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。业务库则按服务拆成 `agent_worker` / `faary_account` / `faary_message` / `faary_tools`（Temporal 都不碰；2026-11-30 之前的单一应用库 `faary` 已不再被任何清单引用）。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
+- **数据库**：Aurora Serverless v2 PostgreSQL，端口 5432，不挂 RDS Proxy。库 `temporal`（default store）与 `temporal_visibility`（visibility store）都已存在，且**必须是两个库**——两库的 schema 版本号不同，共用一个库会互相覆盖 `schema_version` 行，升级时校验失败。业务库则按服务拆成 `agent_worker` / `faary_account` / `faary_message` / `faary_tools` / `agent_assets`（Temporal 都不碰；2026-11-30 之前的单一应用库 `faary` 已不再被任何清单引用）。用户当前 min/max ACU = 1/8，建议调到 **2/8**（连接数上来、scanner 跑起来时 1 ACU 内存很紧）。
 - **连接信息**：Aurora 的**集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com:5432` 已直接写进 [`namespaces/faary/temporal-values.yaml`](namespaces/faary/temporal-values.yaml) 的两个 `connectAddr`（按用户要求明文入库，取代此前“endpoint 不入仓库”的做法）。注意不要用实例 endpoint（`prod-1-instance-1.…`）：它固定在单台实例上，故障切换后可能变成 reader，写入会失败；集群 writer endpoint 会跟随切换。`faary` 命名空间 Secret `secrets` 的数据库键见 [`SECRETS.md`](SECRETS.md) 与下文「`faary` 的 Secret `secrets` 与业务容器」一节。
 - **Temporal 侧**：namespace `default`（Python worker 硬编码）、保留期 72h、`numHistoryShards: 512`（装完不可改）、frontend **不开 TLS**（worker 侧 `Client.connect` 不带 TLS；内部通信可以另行开启）、不需要 PVC（数据全在 Aurora）。
 - **Secret 注意**：`secrets` 里的值不能带结尾换行（`echo ... | base64` 会带上），否则 Temporal 会报 `password authentication failed`；用 `printf` / `kubectl create secret --from-literal` 写入。
@@ -90,12 +90,12 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（31 个键：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 17）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（38 个键：数据库 7、模型接入 4、gRPC 认证 4、`account` 哈希密钥 1、第三方集成 22）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
 
 - **每个服务连自己的库时直接用对应的 URI 键**，不要再拿 host + 密码拼；`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量（`DB_HOST` 用明文 writer endpoint、`DB_PASSWORD` 取 `rdsAgentWorkerPassword`），init 迁移用 `rdsAgentWorkerUri`。逐键映射见 [`SECRETS.md`](SECRETS.md)。
 - **URI 的 host 必须是集群 writer endpoint**（`prod-1.cluster-…`），不是实例 endpoint `prod-1-instance-1.…`：故障切换后实例 endpoint 会变成 reader，写入失败。与 Temporal 的两个 `connectAddr` 同一规则。
 - 密码含 `@` / `:` / `/` / `#` / `?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
-- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；四个业务 URI 各自独立轮换。
+- `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；五个业务 URI 各自独立轮换。
 - Secret 的值不能带结尾换行（`echo | base64` 会带上），用 `printf` / `--from-literal` 写入。
 - 环境变量不会热更新：改 Secret 之后要重启（或滚动更新）使用它的工作负载。
 - 值不得复制进清单、文档、日志或 Issue；本仓库只记录键名与形状。
@@ -136,6 +136,20 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 - **`brain` 尚未上线**：`BRAIN_GRPC_ADDR` / `BRAIN_GRPC_TOKEN` 有意不注入（留空即关闭资产短链与 Skill 管理），清单里也不引用 `grpcTokenFaaryBrain` 与 `brain-headless`；`brain` 上线后要在同一份清单里补回这两个变量、补登 Secret 键并更新 [`SECRETS.md`](SECRETS.md)。
 - **入口**：仍由 Cloudflare Tunnel 的 Public Hostname 转发到 `website.faary.svc.cluster.local:8000`（远端管理，不在本仓库）；[`services-networkpolicy.yaml`](namespaces/faary/services-networkpolicy.yaml) 的 podSelector 已把 `website` 纳入，规则与 `account` / `message` / `tools` 共用一份（`cloudflare` → `8000`、同命名空间 → `8000` / `50050`），所以 `website` 没有单独的 NetworkPolicy。
 - **apply**：`faary` 是线上单元，只由人确认后执行 `./namespaces/faary/apply.sh`。细节、备选方案与验证记录见 [note](.agents/notes/implemented/feature/2026-12-01-add-faary-website-service.md)。
+
+### `faary` 的 agent-assets（agent 资产服务）
+
+2026-12-08 新增 `agent-assets`：`faary.ai/agent-assets` 的 Go gRPC 服务，管理 agent 的 Markdown（及外部链接）资产。清单 [`agent-assets.yaml`](namespaces/faary/agent-assets.yaml)（`Deployment` + `ClusterIP Service`）与 [`agent-assets-networkpolicy.yaml`](namespaces/faary/agent-assets-networkpolicy.yaml)，`replicas: 1`，镜像与当前 tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)。
+
+- **端口与探针**：只监听 `grpc 50050`（`AGENT_ASSETS_GRPC_ADDR=:50050`），没有 HTTP 端口，Service 也只暴露 `grpc 50050`。服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService`，不校验 token），主容器用 gRPC 探针（要求 Kubernetes >= 1.27）。
+- **ServiceAccount**：不指定，Pod 使用命名空间的 `default`；服务不需要集群 IAM / Pod Identity，R2 凭据由 Secret 显式注入。
+- **数据库与迁移**：库 `agent_assets`，主容器注入 `AGENT_ASSETS_DATABASE_URL` ← `secrets/rdsAgentAssetsUri`。init 容器 `migrate` 用 `faary/agent-assets-migration`（golang-migrate v4.20.1，ENTRYPOINT `migrate -path /migrations`），args 是 `-database $(RDS_AGENT_ASSETS_URI) up`，展开同一个 Secret 键；迁移在服务启动前应用，扩多副本时由 advisory lock 串行。
+- **对象存储（Cloudflare R2）**：`S3_BUCKET=faary-assets`、`AWS_DEFAULT_REGION=auto`，`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` 分别取 `agentAssetsR2KeyId` / `agentAssetsR2AccessKey` / `agentAssetsR2Endpoint`；超过 `AGENT_ASSETS_INLINE_CONTENT_LIMIT`（应用默认 4096 字节）的正文写 R2，其余内联在 Postgres。键映射见 [`SECRETS.md`](SECRETS.md)。
+- **gRPC 认证**：服务端校验 `AGENT_ASSETS_GRPC_TOKEN` ← `secrets/grpcTokenAgentAssets`（health 方法豁免）；当前清单里还没有调用方，后续 `agent-worker-activities` 接入时用 `agent-assets:50050` 并带同一个 token。
+- **Gotenberg**：`GOTENBERG_URL=http://gotenberg.facilities:3000`（与 `tools` / `website` 同名），跨命名空间调 `facilities` 的渲染服务；当前镜像（0.0.2）还没有读取它，下个版本接入渲染时使用。
+- **NetworkPolicy**：单独一份（未并入 `services-networkpolicy.yaml`），只放行同命名空间 `faary` → `50050`；不经 cloudflare 对外，VPC CNI 开启 network policy 后才生效。
+- **尚无 headless Service**：当前 1 副本，客户端可用 `agent-assets:50050`；扩到多副本、需要客户端负载均衡时再按 `account` / `message` / `tools` 的方式加 headless（应用侧还要配 `round_robin`）。
+- **apply 前提**：Aurora 里要有 `agent_assets` 库与有权限的用户，且库里已 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移只建表与索引，有意不建扩展）；R2 里要有 `faary-assets` bucket；集群侧 Secret `secrets` 要已含上述 5 个新键。`faary` 是线上单元，只由人确认后执行 `./namespaces/faary/apply.sh`。细节与取舍见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md)。
 
 ### `faary` 的业务 worker（agent-worker 五件套）
 

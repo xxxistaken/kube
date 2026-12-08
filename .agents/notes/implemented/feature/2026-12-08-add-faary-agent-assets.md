@@ -1,0 +1,78 @@
+# Agent Note: 在 faary 命名空间配置 agent-assets
+
+Status: implemented
+
+## Problem
+
+agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引用的资产保存下来，不能继续塞进 worker 的临时文件或会话记录。对应的项目 `faary.ai/agent-assets`（独立的 Go 仓库）已经具备可部署形态：Go 写的 gRPC 服务，元数据与阈值内的正文存 Postgres，超阈值的大正文写 Cloudflare R2；镜像 `faary/agent-assets:0.0.2` 与迁移镜像 `faary/agent-assets-migration:0.0.1` 已在 ECR。
+
+本仓库此前没有它的任何清单。同时用户在集群侧给 `faary/secrets` 补了 5 个键：`rdsAgentAssetsUri`（库 `agent_assets` 的连接串）、`grpcTokenAgentAssets`（gRPC Bearer token）与 `agentAssetsR2KeyId` / `agentAssetsR2AccessKey` / `agentAssetsR2Endpoint`（R2 的 S3 兼容凭据与 endpoint）。需要把这些键接进一个可在 `faary` 单元 apply 的工作负载。
+
+要求：`agent-assets-migration` 作为 init 容器、`agent-assets` 作为实际服务；迁移 init 仿照 `agent-worker-activities` 的写法，但数据库 URI 用 `rdsAgentAssetsUri`。用户确认该服务不需要 ServiceAccount（R2 用 Secret 里的显式凭据），因此清单不指定 `serviceAccountName`。
+
+## Decision
+
+1. **新增 `namespaces/faary/agent-assets.yaml`**：一个 `Deployment`（`agent-assets`，`replicas: 1`，标签 `part-of: faary` / `component: api`）+ 一个 ClusterIP `Service`（只暴露 `grpc 50050`）。镜像自带 ENTRYPOINT（`/app/agent-assets`，distroless nonroot），主容器不覆盖 `command`；不写 `serviceAccountName`，Pod 使用命名空间的 `default`。
+2. **init 容器跑迁移**：`migrate` 用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.1`（golang-migrate v4.20.1，ENTRYPOINT `migrate -path /migrations`），`args: [-database, $(RDS_AGENT_ASSETS_URI), up]`；环境变量 `RDS_AGENT_ASSETS_URI` 取 `secrets/rdsAgentAssetsUri`。变量名只用于 args 展开，迁移镜像本身不读它；这样与 `agent-worker-activities` 的 `RDS_AGENT_WORKER_URI` 写法一致。
+3. **主容器环境变量**（键义见 [`SECRETS.md`](../../../../SECRETS.md)）：
+
+| 变量 | 值 |
+| --- | --- |
+| `AGENT_ASSETS_GRPC_ADDR` | `:50050`（固定值） |
+| `AGENT_ASSETS_GRPC_TOKEN` | `secrets/grpcTokenAgentAssets` |
+| `AGENT_ASSETS_DATABASE_URL` | `secrets/rdsAgentAssetsUri` |
+| `S3_BUCKET` | `faary-assets`（固定值） |
+| `AWS_ACCESS_KEY_ID` | `secrets/agentAssetsR2KeyId` |
+| `AWS_SECRET_ACCESS_KEY` | `secrets/agentAssetsR2AccessKey` |
+| `AWS_DEFAULT_REGION` | `auto`（固定值，R2 的约定） |
+| `AWS_ENDPOINT_URL_S3` | `secrets/agentAssetsR2Endpoint` |
+| `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
+
+`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.2）还没有读取它，下个版本接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
+4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
+5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，只放行同命名空间 `faary` → TCP 50050；不并入 `services-networkpolicy.yaml`（那份策略的 cloudflare → 8000 规则对只有 gRPC 的 agent-assets 没有意义），也不经 cloudflare 对外。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
+6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
+7. **暂不加 headless Service**：当前 1 副本，调用方写 `agent-assets:50050` 即可；扩到多副本、需要客户端负载均衡时再按 `account` / `message` / `tools` 的方式加 `agent-assets-headless` 并让客户端配 `round_robin`。
+8. **登记与文档**：`kustomization.yaml` 加入两份清单；[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 登记两个 tag；[`SECRETS.md`](../../../../SECRETS.md) 登记 5 个新键并把 `faary/secrets` 计数从 33 改为 38；`README.md` 与 `PROJECT_STRUCTURE.md` 更新服务与库列表。
+
+## 部署前提
+
+- Aurora 里已有库 `agent_assets` 与有权限的用户。init 迁移只建表和索引，**不建库、不建扩展**；`1-init.up.sql` 明确要求先 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移有意不建，避免要求过高权限）。库或扩展缺失时 init 容器失败，主容器不会启动。
+- R2 里已有 bucket `faary-assets`；endpoint 形如 `https://<account-id>.r2.cloudflarestorage.com`，region 固定 `auto`。
+- 集群侧 `faary/secrets` 已含上述 5 个键。缺 `grpcTokenAgentAssets` / `rdsAgentAssetsUri` 会让 Pod 卡在 `CreateContainerConfigError`；缺 `agentAssetsR2*` 时服务能起，但写大正文会失败。
+- `faary` 是线上单元，按工作区应用边界只由人确认后执行 `./namespaces/faary/apply.sh`；本次没有 apply 任何对象。
+
+## Alternatives considered
+
+- **把资产表并进 `agent_worker` 库**：放弃。agent-assets 是独立服务、独立镜像与迁移线，共用库会让两套迁移争同一个 `schema_migrations`；Secret 已经按服务拆库，新服务沿用同一规则。
+- **让 agent-assets 复用 `tools` 的 R2 凭据（`r2SecretAccessKey` + 明文 `R2_ACCESS_KEY_ID`）**：放弃。两套凭据的变量名与 SDK 用法都不同（`tools` 用应用自定义的 `R2_*`，agent-assets 走 AWS SDK 默认链的 `AWS_*`），共用会让轮换互相牵连；用户已单独提供三个 `agentAssetsR2*` 键，按专用凭据接入。
+- **沿用本地 `.env` 里的 `GOTENBERG` 键名**：放弃。用户要求与 `tools` / `website` 统一成 `GOTENBERG_URL`；该变量当前没有被任何镜像读取，改名没有兼容性代价。
+- **并入 `services-networkpolicy.yaml`**：放弃。共享策略会顺带放行 `cloudflare` 到 8000（本服务没有 HTTP），且让「四个对外服务」的描述失真；单开一份策略更准确地表达「只有同命名空间能调 gRPC」。
+- **暂不配探针**：放弃。服务专门注册了不校验 token 的 health 服务供探针使用，`replicas: 1` 且后续会被 worker 调用，没有 readiness 会让 Service 在进程未就绪时也转发。
+- **共用 `agent-worker` 的 ServiceAccount**：放弃。用户确认该服务不需要 ServiceAccount，且 R2 凭据来自 Secret，挂上 worker 的 SA 只会让它继承一份用不到的 IAM 权限；用命名空间 `default` 权限最小。
+- **现在就用 `dns:///agent-assets-headless:50050`**：放弃。1 副本没有负载均衡收益，却多一个对象与一条地址约定；扩展时再加。
+
+## Testing
+
+只读校验（本地 OrbStack 集群，未 apply）：
+
+- `kubectl kustomize namespaces/faary`：正常渲染 `agent-assets` Deployment / Service / `agent-assets-allow-faary` NetworkPolicy，init args 保留为 `$(RDS_AGENT_ASSETS_URI)`；
+- `kubectl apply --dry-run=client -f <rendered>`：全部对象通过客户端校验（包括 `grpc` 探针字段）；
+- `grep` 核对 9 个环境变量的 `secretKeyRef` 与 `SECRETS.md` 的键名一致。
+
+生产集群的 `kubectl diff -k` 与真正 apply 由人用正确 context 执行。
+
+## Consequences
+
+- **好处**：agent 资产有了独立归属——数据库、R2 bucket、gRPC token 与迁移线都不与其它服务共享；资产服务重启或扩容不影响 worker。
+- **代价**：`faary/secrets` 从 33 个键增加到 38 个；多一个 Deployment 与 NetworkPolicy 要 review；R2 的两套凭据（`tools` 与 `agent-assets`）需要分别轮换，不能用同一份。
+- **前提缺口**：清单不建数据库、不建 `uuid-ossp` 扩展、不建 bucket；这三项任一缺失都会让服务起不来或写大正文失败，见「部署前提」。
+- **前瞻性变量**：`GOTENBERG_URL` 当前镜像未读取，下个版本接入渲染时才生效；届时若清单里的键名与代码不一致，渲染调用会静默回退/失败。
+- **回滚**：从 `kustomization.yaml` 去掉两份清单并重新 apply 不会删除对象（`apply.sh` 不 prune）；需要人工 `kubectl -n faary delete deploy/agent-assets svc/agent-assets networkpolicy/agent-assets-allow-faary`。删库/删 bucket 属于数据操作，不在回滚范围内。
+
+## Related
+
+- [`SECRETS.md`](../../../../SECRETS.md)：5 个新键的键义、消费方与轮换方式。
+- [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：`faary/agent-assets` 0.0.2 与 `faary/agent-assets-migration` 0.0.1 的登记。
+- [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
+- [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
