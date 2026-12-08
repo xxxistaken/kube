@@ -50,7 +50,7 @@ Status: implemented
 - 误写 `override:dispatcher-instructions` / `override:guest-instructions` / `override:skill-*` 会直接影响所有会话；删除 key 即恢复内置内容（Valkey 重启也会丢，需要重新写入）。
 - `USE_FACILITIES` 开启时 dispatcher 每个 run 多 16 次技能读取（原来只有 developer 有），指令 provider 每轮多一次 facilities 读取；workflow history 与启动延迟随之增加，排障时不要把这部分 activity 当异常。
 - 回滚只需把五处 tag 换回 `0.0.16`，但旧代码会重新按名单门控内容，且同样存在「旧 history 与新代码命令序列不一致」的问题；回滚前同样要处理在途 workflow。
-- facilities site 的可编辑键白名单（0.0.8 的 21 个键）不变，`config:developer-list` 仍可编辑，但它只影响 run 链接。
+- facilities site 的可编辑键白名单在该决策落地时为 0.0.8 的 21 个键，未随本变更调整；2026-12-08 的 site 0.0.9 新增 `post-writing` 技能覆盖后为 23 个键。`config:developer-list` 仍可编辑，但它只影响 run 链接。
 
 ## Testing
 

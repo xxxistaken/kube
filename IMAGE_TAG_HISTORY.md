@@ -27,7 +27,7 @@
 | `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.12.0` | Tunnel connector，2 副本；2026-12-08 由 2026.11.2 升来 |
 | `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
-| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.8` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.8 起白名单扩到 21 个键（新增 `override:dispatcher-think` / `override:guest-think` 思考深度覆盖，取值限定 `off` / `low` / `medium` / `high` / `max`）并对登记了 schema 的键做格式校验 |
+| `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.9` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.9 起白名单为 23 个键（新增 `override:skill-post-writing-description` / `-instructions`，技能从 8 组到 9 组），think level 取值限定 `off` / `low` / `medium` / `high` / `max`，并对登记了 schema 的键做格式校验 |
 | `facilities` | `gotenberg` Deployment | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务（HTTP `:3000`）；2026-12-08 从 `faary` 迁来，由 `faary` 的 `tools` / `website` 通过 `http://gotenberg.facilities:3000` 调用，入站 NetworkPolicy 只放行 `faary` → 3000 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
@@ -101,6 +101,8 @@
 | 2026-12-08 | `faary` | `faary/agent-assets-migration` | — | `0.0.1` | `agent-assets` 的 init 迁移镜像首次入库（golang-migrate v4.20.1，`-path /migrations`），由 init 容器 `migrate ... up` 在主容器启动前应用 | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
 | 2026-12-08 | `faary` | `faary/agent-assets` | `0.0.2` | `0.0.3` | 服务代码无变化（`service-0.0.2..service-0.0.3` 只改迁移文件名、文档与测试字符串），随迁移镜像 `0.0.2` 同轮发布，保证清单两个 tag 来自同一提交 `2dc7c36`；环境变量、Secret 键与 schema 表结构不变；未 apply（`faary` 非 development 单元，由人执行） | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
 | 2026-12-08 | `faary` | `faary/agent-assets-migration` | `0.0.1` | `0.0.2` | 修正迁移文件名：`1-init.*` 改为 golang-migrate 要求的 `1_init.*`；旧文件名不被解析器识别，`migrate -path /migrations up` 会找不到迁移、init 容器失败；schema 内容不变（仍是初始 `1_init`），只换 init 镜像 tag | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
+
+| 2026-12-08 | `facilities` | `facilities/site` | `0.0.8` | `0.0.9` | 可编辑键白名单新增 `post-writing`（帖子创作）技能的一对覆盖键 `override:skill-post-writing-description` / `-instructions`，总数 21 → 23、技能 8 组 → 9 组；两键未登记 zod schema，按任意文本放行。读取方是 worker 的 `post-writing` 内置技能：当前 pin 的 worker `0.0.19` 尚未包含该技能（源码提交在 `worker-0.0.19` tag 之后），需要 worker 升到含该提交的版本后覆盖才生效 | 见 [note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md) |
 
 ## 记录规则
 
