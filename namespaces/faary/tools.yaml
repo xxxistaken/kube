@@ -156,6 +156,16 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: tiktokCredentialEncryptionKey
+            # TikTok Shop 开放平台
+            - name: TIKTOK_SHOP_APP_KEY
+              value: "6m1mq3419uokn"
+            - name: TIKTOK_SHOP_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: tiktokShopAppSecret
+            - name: TIKTOK_SHOP_REDIRECT_URI
+              value: "https://api.faary.ai/v1/connectors/tiktok-shop/oauth/callback"
             - name: INSTAGRAM_APP_ID
               valueFrom:
                 secretKeyRef:
