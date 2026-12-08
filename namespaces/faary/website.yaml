@@ -60,8 +60,9 @@ spec:
             # 后续上线 brain 后再启用 BRAIN_GRPC_ADDR=dns:///brain-headless:50050 与 BRAIN_GRPC_TOKEN。
             - name: TOOLS_HTTP_ADDR
               value: tools:8000
+            # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务，跨命名空间短名）
             - name: GOTENBERG_URL
-              value: "http://gotenberg:3000"
+              value: "http://gotenberg.facilities:3000"
           readinessProbe:
             httpGet:
               path: /healthz

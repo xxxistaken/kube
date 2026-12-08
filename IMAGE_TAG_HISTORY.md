@@ -16,7 +16,6 @@
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.9` | 两处是同一镜像，必须一起改；2026-12-08 由 0.0.8 升来 |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.5` | 两处是同一镜像，必须一起改；2026-12-07 由 0.0.4 升来（新增数据表、SMTP 邮件、R2 与 Gotenberg 接入） |
 | `faary` | `website` | 主容器 | `faary/website` | `0.0.6` | 官网 / 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-07 升至 0.0.6 |
-| `faary` | `gotenberg` | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务，仅 `faary` 内部 `:3000` 访问，供 `tools` / `website` 使用 |
 | `faary` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | Helm 管理，不经 kustomize |
 | `faary` | `temporal-web` | `web` | `temporalio/ui`（chart 默认仓库） | `2.58.1` | 在 `faary/temporal-values.yaml` 里 pin，覆盖 chart 默认 |
 | `development` | Temporal（Helm release `temporal`） | server / worker 等 chart 渲染对象 | chart `temporal` | `1.8.0`（appVersion `1.32.2`） | 同上，本地集群 |
@@ -26,6 +25,7 @@
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.12.0` | Tunnel connector，2 副本；2026-12-08 由 2026.11.2 升来 |
 | `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
 | `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.8` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.8 起白名单扩到 21 个键（新增 `override:dispatcher-think` / `override:guest-think` 思考深度覆盖，取值限定 `off` / `low` / `medium` / `high` / `max`）并对登记了 schema 的键做格式校验 |
+| `facilities` | `gotenberg` Deployment | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务（HTTP `:3000`）；2026-12-08 从 `faary` 迁来，由 `faary` 的 `tools` / `website` 通过 `http://gotenberg.facilities:3000` 调用，入站 NetworkPolicy 只放行 `faary` → 3000 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
 
@@ -90,6 +90,7 @@
 | 2026-12-07 | `faary` | `faary/agent-worker` | `0.0.17` | `0.0.18` | guest onboarding handoff：游客注册/绑定成功后，guest workflow 静默跑一轮 `(!handoff)` 生成交接摘要（注册轮本身不回复用户），写一条 `target=dispatcher` 的 `trigger_message`（`event_type: guest.onboarding_handoff`，含 channel 与摘要）并以 signal-with-start 唤醒 `dispatch-{uid}`；随后把 guest session 的 S3 对象改名到 `.backup.<UTC 时间戳>`，避免注销后重新注册读回旧对话。清单只换五处 tag，无新环境变量 / Secret 键，migration 仍 `0.0.3`；通用桶的 rename 是 copy + delete，SA `agent-worker` 的 IAM 策略需要 `s3:DeleteObject`（2026-12-07 已连同 `s3:DeleteObjectVersion` 补入；[SA note](.agents/notes/implemented/architecture/2026-11-30-add-faary-agent-worker-service-account.md) 记录的原策略只有 List/Get/Put）；0.0.18 只在 `run_agent()` 返回后新增命令，正常在途 guest 对话重放不受影响；恰好停在收尾边界的 `guest-{identity_id}` 会报非确定性错误，terminate 后按新代码重来 | 见 [handoff note](.agents/notes/implemented/feature/2026-12-07-add-faary-agent-worker-guest-handoff.md) |
 | 2026-12-07 | `faary` | `faary/agent-worker` | `0.0.15` | `0.0.16` | 出站消息类型放开：`temporal__send_message` / `ActivitySendMessage` 支持 `text` / `image` / `document` / WhatsApp `template`，透传 `media_url` / `media_id` / `mime_type` / `filename` / `caption` / `template_*`，形状校验在 activity 模型内；清单只换五处 tag，无新环境变量、无新 Secret 键，migration 仍 `0.0.3`，依赖 message 能投递这些类型（当前 pin 的 `0.0.8` 已含） | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-agent-worker-outbound-message-types.md) |
 | 2026-12-08 | `faary` | `faary/agent-worker` | `0.0.18` | `0.0.19` | 上游 4 个 commit：账号连接平台白名单 `_ACCOUNT_PLATFORMS` 增加 `tiktok_shop`（与 `tiktok` 是两条独立授权，只给 TikTok Shop 联盟数据；指令同步说明差异，工具层只做白名单校验，实际能否授权取决于 tools 服务是否部署并配置 `TIKTOK_SHOP_APP_KEY` / `TIKTOK_SHOP_APP_SECRET` / `TIKTOK_SHOP_REDIRECT_URI`）、媒体消息 caption 与 content 都为空时把 developer run 链接写进 caption（0.0.18 及以前写进 content 且没有 caption 可回退，链接不可见）、每轮 agent 结束记录一行 `agent round usage` token 用量日志、技能文案归属改为运营（仅文档）；清单只换五处 tag 并把 dispatcher 注释补上新行为，无新环境变量 / Secret 键，migration 仍 `0.0.3`；未新增 workflow 命令，在途 workflow 无需 drain | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-worker-tiktok-shop-and-run-link.md) |
+| 2026-12-08 | `facilities` | `gotenberg/gotenberg` | `8` | `8` | 从 `faary` 迁到 `facilities`：Deployment + ClusterIP Service `gotenberg:3000` 整体移动，并新增只放行 `faary` → 3000 的 NetworkPolicy；`faary` 的 `tools` / `website` 的 `GOTENBERG_URL` 改为 `http://gotenberg.facilities:3000`。镜像 tag 不变，faary 里的旧对象需人确认后手工删除 | 见 [note](.agents/notes/implemented/architecture/2026-12-08-move-faary-gotenberg-to-facilities.md) |
 
 ## 记录规则
 

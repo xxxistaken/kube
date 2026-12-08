@@ -1,0 +1,34 @@
+# 只允许 `faary` 命名空间访问 gotenberg 的 HTTP 3000。
+#
+# 调用方只有 `faary` 的 `tools` 与 `website`（`GOTENBERG_URL=http://gotenberg.facilities:3000`），
+# 其它命名空间（含 `cloudflare`）都不需要直连，所以不对外开放。
+#
+# NetworkPolicy 是“选中即隔离”：本策略一旦选中 gotenberg 的 Pod，除下列规则外的
+# 入站流量都会被拒绝。kubelet 探针与 kubectl port-forward 属于节点发起的流量，
+# 按 NetworkPolicy 语义始终允许。
+#
+# 端口写 Pod 的 3000（Service 也是 3000，没有端口映射），NetworkPolicy 匹配的是
+# 转发到 Pod 之后的目标端口，不要写成别的数字。
+#
+# - `kubernetes.io/metadata.name` 是 Kubernetes 1.21+ 自动打在 Namespace 上的标签；
+# - 只有在 VPC CNI 开启 network policy 后才会真正生效（默认关闭，未开启时该策略
+#   被忽略，届时集群内任何 Pod 都能访问 3000）；
+# - 本策略只限制入站，gotenberg 自身不需要出站（渲染在进程内完成）。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gotenberg-allow-faary
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gotenberg
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: faary
+      ports:
+        - protocol: TCP
+          port: 3000

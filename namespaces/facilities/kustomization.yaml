@@ -22,3 +22,9 @@ resources:
   - site-deployment.yaml
   - site-service.yaml
   - site-networkpolicy.yaml
+  # gotenberg：无状态文档渲染服务（HTTP :3000），2026-12-08 从 faary 迁来；
+  # 供 faary 的 tools / website 通过 http://gotenberg.facilities:3000 调用，
+  # 入站只放行 faary → 3000，见
+  # .agents/notes/implemented/architecture/2026-12-08-move-faary-gotenberg-to-facilities.md。
+  - gotenberg.yaml
+  - gotenberg-networkpolicy.yaml

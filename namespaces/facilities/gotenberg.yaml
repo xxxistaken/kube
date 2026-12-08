@@ -1,14 +1,17 @@
 # gotenberg：独立无状态文档渲染服务（HTML/Office → PDF 等，HTTP :3000）。
 #
-# 仅供同命名空间 `faary` 内的 `tools` 与 `website` 通过 `http://gotenberg:3000` 调用，
+# 2026-12-08 从 `faary` 迁来，现属 `facilities` 这个开发期工具单元：`faary` 的
+# `tools` 与 `website` 通过 `http://gotenberg.facilities:3000` 跨命名空间调用，
 # 不经 cloudflared 对外暴露。无持久化存储、无 Secret 依赖。
+#
+# 入站由同目录 gotenberg-networkpolicy.yaml 收紧到只允许 `faary` 命名空间访问 3000。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: gotenberg
   labels:
     app.kubernetes.io/name: gotenberg
-    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/part-of: facilities
     app.kubernetes.io/component: renderer
 spec:
   replicas: 1
@@ -19,7 +22,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: gotenberg
-        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/part-of: facilities
         app.kubernetes.io/component: renderer
     spec:
       securityContext:
@@ -67,7 +70,7 @@ metadata:
   name: gotenberg
   labels:
     app.kubernetes.io/name: gotenberg
-    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/part-of: facilities
     app.kubernetes.io/component: renderer
 spec:
   type: ClusterIP

@@ -204,9 +204,9 @@ spec:
               value: "9a9f01379a0fb9466d1fca2b9f26b3c3"
             - name: R2_BUCKET
               value: "faary"
-            # Gotenberg 文档渲染器（同命名空间独立无状态服务）
+            # Gotenberg 文档渲染器（facilities 命名空间的独立无状态服务）
             - name: GOTENBERG_URL
-              value: "http://gotenberg:3000"
+              value: "http://gotenberg.facilities:3000"
           readinessProbe:
             httpGet:
               path: /readyz
