@@ -41,7 +41,7 @@ spec:
       containers:
         - name: cloudflared
           # 固定版本：升级时改这一行，不要用 latest。
-          image: cloudflare/cloudflared:2026.11.2
+          image: cloudflare/cloudflared:2026.12.0
           imagePullPolicy: IfNotPresent
           args:
             - tunnel

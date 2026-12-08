@@ -15,7 +15,7 @@ Status: implemented
 新增独立单元 `namespaces/cloudflare/`（`managed-by: cloudflare`、独立 `apply.sh`），只跑 Cloudflare Tunnel 的 connector；2026-11-30 已部署并验证：
 
 - `cloudflared` Deployment **2 副本**，remotely-managed tunnel：`TUNNEL_TOKEN` 取自同命名空间 Secret **`secrets`** 的 **`cfTunnelToken`** 键。Secret 名只能是 DNS-1123 小写形式，所以 token 放在 key 里；`cloudflare/secrets` 与 `faary/secrets` 是两个命名空间各自独立的 Secret。它由人在集群侧创建，不归本单元创建或回收，也不进 `prune_allowlist`。
-- 镜像固定在 `cloudflare/cloudflared:2026.11.2`；参数 `tunnel --no-autoupdate --metrics 0.0.0.0:2000 run`；`/ready`（2000 端口）用作 liveness/readiness——只有连上边缘才返回 200。
+- 镜像固定为 `cloudflare/cloudflared` 的已发布 tag（当前值与升级历史见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)）；参数 `tunnel --no-autoupdate --metrics 0.0.0.0:2000 run`；`/ready`（2000 端口）用作 liveness/readiness——只有连上边缘才返回 200。
 - ServiceAccount `cloudflared` 且 `automountServiceAccountToken: false`；PodDisruptionBudget `minAvailable: 1`；跨 AZ 软约束；容器 `readOnlyRootFilesystem: true`、drop all capabilities、`runAsNonRoot`。
 - 集群侧**不需要** Ingress Controller、公网 IP，也不改入站安全组：唯一的出站目标是 Cloudflare 边缘（TCP/UDP 7844、TCP 443 回退），要求节点有 NAT 出网。
 - Cloudflare 侧（目前人工，控制台）：Zero Trust → Networks → Tunnels 建 tunnel → Public Hostname `temporal.faary.ai` → `HTTP http://temporal-web.faary.svc.cluster.local:8080` → Access 建 Self-hosted 应用 + Allow 策略（开发者邮箱）+ 登录方式启用 One-time PIN。
