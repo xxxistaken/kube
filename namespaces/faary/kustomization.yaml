@@ -20,8 +20,8 @@ resources:
   - shortlink.yaml
   # website：官网、渠道绑定页、资产短链渲染与 OAuth 回调转发服务（HTTP :8000，无数据库）。
   - website.yaml
-  # agent-assets：agent 资产服务（gRPC :50050），元数据与内联正文存 Postgres、
-  # 大正文存 Cloudflare R2；init 容器用 agent-assets-migration 跑迁移。
+  # agent-assets：agent 资产服务（gRPC :50050），元数据与外部链接 URL 存
+  # Postgres、Markdown 正文存 Cloudflare R2；init 容器用 agent-assets-migration 跑迁移。
   - agent-assets.yaml
   # agent-assets 只接受同命名空间 faary 与 cloudflare 的 50050 入站。
   - agent-assets-networkpolicy.yaml
