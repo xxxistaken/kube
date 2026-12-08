@@ -12,7 +12,7 @@ Status: implemented
 
 1. **前缀改为 `https://faary.ai/s/`**：只改 [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml) 里 `AGENT_ASSETS_CDN_PREFIX` 的普通环境变量值（不是 Secret），`replicas`、主镜像 tag、迁移镜像 tag、探针与 Secret 引用都不变。
 2. **地址与回退语义不变**：应用仍把值归一化成「去尾斜杠再加一个」，`https://faary.ai/s/` 归一化后不变；`cdn_address` 形如 `https://faary.ai/s/<资产 key>`，`ReadMarkdown` 的 `key` 优先 / 前缀剥离回退（0.0.5 起的规则）与错误码都不变。前缀值的含义与服务端行为无关，改值只影响生成与剥离用的字符串。
-3. **旧前缀地址不能再作为回退输入**：回退按当前前缀剥离，换前缀后以前存下的 `https://gateway.faary.ai/s/<key>` 不再匹配，只传这种 `cdn_address` 会退回 `InvalidArgument: address.key is required`；要读回旧资产就传 22 字符的 `key`，或先把地址前缀改写掉。这是环境级前缀的固有性质，不是本次新增的行为。
+3. **旧前缀地址不能再作为回退输入**：回退按当前前缀剥离，换前缀后以前存下的 `https://gateway.faary.ai/s/<key>` 不再匹配，只传这种 `cdn_address` 会退回 `InvalidArgument: address.key is required`；要读回旧资产就传 `key`（0.0.7 起是 12 位 base62，此前是 22 位 base64url 编码的 UUID），或先把地址前缀改写掉。这是环境级前缀的固有性质，不是本次新增的行为。
 4. **路由不在本仓库，清单注释写清现状**：`/s/<key>` 由 Cloudflare / website 侧提供，2026-12-09 探测时仍被 website 的 locale 跳转接管并最终 404；清单注释如实记下这一点，避免读者以为改完前缀地址就能打开。
 5. **同一变更内同步文档与既有 note**：[`README.md`](../../../../README.md) 的 agent-assets 小节、[`PROJECT_STRUCTURE.md`](../../../../PROJECT_STRUCTURE.md) 与 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 的当前状态描述都改成新前缀；[0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md) 与[初装 note](2026-12-08-add-faary-agent-assets.md) 里的前缀值作为事实同步更新并链回本 note，它们关于「配置前缀以启用回退」的决策不变。
 6. **本次不 apply**：`faary` 是线上单元，按应用边界只由人确认后执行 `./namespaces/faary/apply.sh`；本仓库只交付配置。

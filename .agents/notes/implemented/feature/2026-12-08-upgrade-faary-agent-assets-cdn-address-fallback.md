@@ -6,7 +6,7 @@ Status: implemented
 
 `faary` 的 `agent-assets` 当前 pin 主镜像 `0.0.4`、init 迁移镜像 `0.0.3`。上游 `service-0.0.4..service-0.0.5` 只包含一个提交 `5e84de7`（Support cdn_address fallback in ReadMarkdown）。
 
-`SaveMarkdown` / `CreateExternalLink` 返回的 `AssetAddress` 同时带 22 字符的 `key` 与 `<AGENT_ASSETS_CDN_PREFIX>/<key>` 形式的 `cdn_address`；下游常只保存或展示后者，因为它可以直接放进 Markdown 链接或消息。但在 0.0.4 及以前，`ReadMarkdown` 只认 `address.key`，空 key 一律返回 `InvalidArgument: address.key is required`，调用方必须自己知道前缀并做字符串切分。0.0.5 让服务端在 key 为空时从 `cdn_address` 推导 key。
+`SaveMarkdown` / `CreateExternalLink` 返回的 `AssetAddress` 同时带 `key` 与 `<AGENT_ASSETS_CDN_PREFIX>/<key>` 形式的 `cdn_address`（`key` 0.0.7 起是 12 位 base62，0.0.6 及以前是 22 位 base64url 编码的 UUID，见 [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)）；下游常只保存或展示后者，因为它可以直接放进 Markdown 链接或消息。但在 0.0.4 及以前，`ReadMarkdown` 只认 `address.key`，空 key 一律返回 `InvalidArgument: address.key is required`，调用方必须自己知道前缀并做字符串切分。0.0.5 让服务端在 key 为空时从 `cdn_address` 推导 key。
 
 需要判断这次升级是否连带改迁移镜像、环境变量与 Secret 键，以及该回退在当前清单下是否真的会生效。
 

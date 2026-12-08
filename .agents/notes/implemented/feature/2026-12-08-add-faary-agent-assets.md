@@ -13,7 +13,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 ## Decision
 
 1. **新增 `namespaces/faary/agent-assets.yaml`**：一个 `Deployment`（`agent-assets`，`replicas: 1`，标签 `part-of: faary` / `component: api`）+ 一个 ClusterIP `Service`（只暴露 `grpc 50050`）。镜像自带 ENTRYPOINT（`/app/agent-assets`，distroless nonroot），主容器不覆盖 `command`；不写 `serviceAccountName`，Pod 使用命名空间的 `default`。
-2. **init 容器跑迁移**：`migrate` 用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.3`（golang-migrate v4.20.1，ENTRYPOINT `migrate -path /migrations`），`args: [-database, $(RDS_AGENT_ASSETS_URI), up]`；环境变量 `RDS_AGENT_ASSETS_URI` 取 `secrets/rdsAgentAssetsUri`。变量名只用于 args 展开，迁移镜像本身不读它；这样与 `agent-worker-activities` 的 `RDS_AGENT_WORKER_URI` 写法一致。0.0.3 起含 `2_markdown_s3_only`（存量内联 Markdown 会让迁移失败，见 [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)）。
+2. **init 容器跑迁移**：`migrate` 用 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration`（当前 tag 见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)；golang-migrate v4.20.1，ENTRYPOINT `migrate -path /migrations`），`args: [-database, $(RDS_AGENT_ASSETS_URI), up]`；环境变量 `RDS_AGENT_ASSETS_URI` 取 `secrets/rdsAgentAssetsUri`。变量名只用于 args 展开，迁移镜像本身不读它；这样与 `agent-worker-activities` 的 `RDS_AGENT_WORKER_URI` 写法一致。0.0.3 起含 `2_markdown_s3_only`（存量内联 Markdown 会让迁移失败，见 [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)），0.0.5 起还含 `3_short_asset_key`（把 `assets.key` 从 `uuid` 改成 `text`，要求 `assets` 表为空，见 [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)）。
 3. **主容器环境变量**（键义见 [`SECRETS.md`](../../../../SECRETS.md)）：
 
 | 变量 | 值 |
@@ -29,7 +29,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 | `AGENT_ASSETS_CDN_PREFIX` | `https://faary.ai/s/`（固定值，资产对外地址前缀；2026-12-09 前为 `https://gateway.faary.ai/s/`；见 [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md) 与 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)） |
 | `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
 
-`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.6）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
+`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.7）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
 4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，放行同命名空间 `faary` 与 `cloudflare` 命名空间 → TCP 50050：前者是命名空间内部的 gRPC 调用方，后者让 Cloudflare Tunnel connector 直接把流量转发到 `agent-assets:50050`。不并入 `services-networkpolicy.yaml`（那份策略的 8000 规则对只有 gRPC 的 agent-assets 没有意义）。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
@@ -38,7 +38,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 
 ## 部署前提
 
-- Aurora 里已有库 `agent_assets` 与有权限的用户。init 迁移只改表和索引（创建 / 删除列与约束），**不建库、不建扩展**；`1_init.up.sql` 明确要求先 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移有意不建，避免要求过高权限）。迁移文件名按 golang-migrate 的 `{version}_{title}` 用 `_` 分隔，用 `-` 会被解析器忽略、导致 init 容器找不到迁移而失败。0.0.3 的 `2_markdown_s3_only` 还要求存量 Markdown 行的 `content` 为空；有内联正文时迁移会失败，init 不通过。库、扩展或存量数据任一不满足时 init 容器都会失败，主容器不会启动。
+- Aurora 里已有库 `agent_assets` 与有权限的用户。init 迁移只改表和索引（创建 / 删除列与约束），**不建库、不建扩展**；`1_init.up.sql` 明确要求先 `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`（迁移有意不建，避免要求过高权限）。迁移文件名按 golang-migrate 的 `{version}_{title}` 用 `_` 分隔，用 `-` 会被解析器忽略、导致 init 容器找不到迁移而失败。0.0.3 的 `2_markdown_s3_only` 还要求存量 Markdown 行的 `content` 为空；有内联正文时迁移会失败，init 不通过。0.0.5 的 `3_short_asset_key` 还要求 `assets` 表为空：有存量行时格式 CHECK 失败、init 不通过，见 [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)。库、扩展或存量数据任一不满足时 init 容器都会失败，主容器不会启动。
 - R2 里已有 bucket `faary-assets`；endpoint 形如 `https://<account-id>.r2.cloudflarestorage.com`，region 固定 `auto`。
 - 集群侧 `faary/secrets` 已含上述 5 个键。缺 `grpcTokenAgentAssets` / `rdsAgentAssetsUri` 会让 Pod 卡在 `CreateContainerConfigError`；缺 `agentAssetsR2*` 时服务能起，但 0.0.4 起所有 Markdown 读写都会失败。
 - `faary` 是线上单元，按工作区应用边界只由人确认后执行 `./namespaces/faary/apply.sh`；本次没有 apply 任何对象。
@@ -68,9 +68,9 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - **好处**：agent 资产有了独立归属——数据库、R2 bucket、gRPC token 与迁移线都不与其它服务共享；资产服务重启或扩容不影响 worker。
 - **代价**：`faary/secrets` 新增 5 个键（当前共 41 个）；多一个 Deployment 与 NetworkPolicy 要 review；R2 的两套凭据（`tools` 与 `agent-assets`）需要分别轮换，不能用同一份。
 - **前提缺口**：清单不建数据库、不建 `uuid-ossp` 扩展、不建 bucket；这三项任一缺失都会让服务起不来或让 Markdown 读写失败，见「部署前提」。
-- **前瞻性变量**：`GOTENBERG_URL` 当前镜像（0.0.6）仍未读取，接入渲染时才生效；届时若清单里的键名与代码不一致，渲染调用会静默回退/失败。
+- **前瞻性变量**：`GOTENBERG_URL` 当前镜像（0.0.7）仍未读取，接入渲染时才生效；届时若清单里的键名与代码不一致，渲染调用会静默回退/失败。
 - **回滚**：从 `kustomization.yaml` 去掉两份清单并重新 apply 不会删除对象（`apply.sh` 不 prune）；需要人工 `kubectl -n faary delete deploy/agent-assets svc/agent-assets networkpolicy/agent-assets-allow-faary-cloudflared`。删库/删 bucket 属于数据操作，不在回滚范围内。
-- **0.0.4 的 schema 回退**：回滚主镜像到 0.0.3 前必须先跑 `migrate ... down 1` 恢复 `content_s3_key`（down 会按 `markdown/<key>` 回填），否则旧代码查询缺列；详见 [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)。
+- **0.0.4 的 schema 回退**：回滚主镜像到 0.0.3 前必须先跑 `migrate ... down 1` 恢复 `content_s3_key`（down 会按 `markdown/<key>` 回填），否则旧代码查询缺列；详见 [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)。**0.0.7 的 key 回退更贵**：`assets.key` 已是 12 位 base62，回滚到 0.0.6 前必须 `migrate ... down 1`，而 down 只有在库里 key 全是 UUID 文本时才能成功（新代码不会写出这种数据），见 [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)。
 
 ## Related
 
@@ -79,6 +79,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [0.0.4 升级 note](2026-12-08-upgrade-faary-agent-assets-markdown-s3-only.md)：Markdown 正文只存 S3 的 schema 迁移、发布顺序与存量数据检查。
 - [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md)：`ReadMarkdown` 的 `cdn_address` 回退与 `AGENT_ASSETS_CDN_PREFIX` 的取值。
 - [0.0.6 升级 note](2026-12-08-upgrade-faary-agent-assets-meta-only.md)：`ReadMarkdownRequest.meta_only` 只读元数据、跳过 R2 正文读取。
+- [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)：对外 key 改为 12 位 base62、`assets.key` uuid → text 的迁移前提与发布顺序。
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
