@@ -80,3 +80,25 @@ spec:
       port: 50050
       targetPort: grpc
       protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shortlink-headless
+  labels:
+    app.kubernetes.io/name: shortlink
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: shortlink
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+    - name: grpc
+      port: 50050
+      targetPort: grpc
+      protocol: TCP

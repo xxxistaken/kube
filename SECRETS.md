@@ -8,13 +8,13 @@ Secret 的值只存在于集群：仓库、文档、日志与 Issue 都不保存
 
 | 命名空间 | Secret | 键数 | 维护方（非本 repo） | 值的来源 |
 | --- | --- | --- | --- | --- |
-| `faary` | `secrets` | 33 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
+| `faary` | `secrets` | 35 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
 | `cloudflare` | `secrets` | 1 | 人，在集群侧写入 | Cloudflare Zero Trust 控制台生成 |
 | `development` | `secrets` | 2 | 人，在本地开发集群写入 | 本地开发自行决定 |
 
 三个 Secret 都不出现在 `kustomization.yaml` 里：`apply.sh` 不创建、不更新、不删除它们，它们也不在 `prune_allowlist` 里，`--list-prune` 不会报告它们。
 
-`faary` 的 33 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
+`faary` 的 35 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
 
 ## 通用约定
 
@@ -37,11 +37,11 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
   | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
 ```
 
-## `faary/secrets`（33 个键）
+## `faary/secrets`（35 个键）
 
-线上业务的全部凭据，分五组：数据库 6、模型接入 4、gRPC 认证 3、`account` 哈希密钥 1、第三方集成 19。
+线上业务的全部凭据，分五组：数据库 7、模型接入 4、gRPC 认证 4、`account` 哈希密钥 1、第三方集成 19。
 
-### 数据库（6）
+### 数据库（7）
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -51,6 +51,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `rdsFaaryAccountUri` | 完整连接串，用户与库都是 `faary_account` | 是 | `account` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsFaaryMessageUri` | 完整连接串，用户与库都是 `faary_message` | 是 | `message` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsFaaryToolsUri` | 完整连接串，用户与库都是 `faary_tools` | 是 | `tools` 的 init 与主容器 → `DATABASE_URL` |
+| `rdsFaaryShortlinkUri` | 完整连接串，用户与库都是 `faary_shortlink` | 是 | `shortlink` 的 init 与主容器 → `DATABASE_URL` |
 
 - **host 必须是集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`，不能是实例 endpoint（`prod-1-instance-1.…`）：故障切换后实例 endpoint 会变成 reader，写入失败。
 - 密码含 `@`、`:`、`/`、`#`、`?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
@@ -70,7 +71,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 - 四个键同时注入 dispatcher 与 guest 两个 worker（0.0.10 起 guest 有独立的 `guest` 任务队列与模型客户端）；`aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让对应 Pod 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
 - `gemini` 只读 `aiKey` / `aiModel`，忽略 `aiBase`；切回 `openai` 时 `aiBase` 必须有效。`aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
 
-### gRPC 认证（3）
+### gRPC 认证（4）
 
 按**被调服务**各一份；服务端校验与调用方出示的是同一个键，轮换时不会错位。
 
@@ -79,6 +80,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `grpcTokenFaaryAccount` | 调 `account` 的 gRPC token | 是 | `account` 服务端校验 → `GRPC_AUTH_TOKEN`；`message` 客户端 → `GRPC_CLIENT_TOKEN`；`agent-worker-activities` → `ACCOUNT_SERVICE_TOKEN`；`website` 客户端 → `ACCOUNT_GRPC_TOKEN` |
 | `grpcTokenFaaryMessage` | 调 `message` 的 gRPC token | 是 | `message` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `MESSAGE_SERVICE_TOKEN`；`website` 客户端 → `MESSAGE_GRPC_TOKEN` |
 | `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `TOOLS_SERVICE_TOKEN` |
+| `grpcTokenFaaryShortlink` | 调 `shortlink` 的 gRPC token | 是 | `shortlink` 服务端校验 → `GRPC_AUTH_TOKEN` |
 
 - 三个 `migrate` init 容器不注入这些 token（只连数据库）。
 - 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools`、`agent-worker-activities` 与 `agent-bridge`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
@@ -177,11 +179,12 @@ env:
 | 2026-12-03 | `faary/secrets` | 新增 `aiClient` | dispatcher 按 `openai` / `gemini` 选择 chat client（注入 `AI_CLIENT`） | 见 [note](.agents/notes/implemented/feature/2026-12-03-enable-facilities-and-ai-client-for-dispatcher.md) |
 | 2026-12-04 | `faary/secrets` | 新增 `fastmossApiKey` | `tools` 接入 FastMoss 开放平台（TikTok 电商数据），注入 `FASTMOSS_API_KEY`；`FASTMOSS_CACHE_TTL=1m` 是清单固定值 | 见 [note](.agents/notes/implemented/feature/2026-12-04-bump-faary-services-fastmoss-dev-reset.md) |
 | 2026-12-07 | `faary/secrets` | 新增 `smtpPassword` / `r2SecretAccessKey` | `tools` 新增邮件发送（SMTP）与 Cloudflare R2 对象存储凭据 | 见 [note](.agents/notes/implemented/feature/2026-12-07-add-faary-gotenberg-and-tools-email-r2.md) |
+| 2026-12-08 | `faary/secrets` | 新增 `rdsFaaryShortlinkUri` / `grpcTokenFaaryShortlink` | 新增 `shortlink` 短链服务的数据库 URI（库 `faary_shortlink`）与入站 gRPC 认证 token | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-shortlink-service.md) |
 
 ## 轮换与排障
 
 - **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
 - **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；四个业务 URI 各自独立轮换。
 - **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
-- **确认键数**：`faary/secrets` 登记 33 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **确认键数**：`faary/secrets` 登记 35 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
 - **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。
