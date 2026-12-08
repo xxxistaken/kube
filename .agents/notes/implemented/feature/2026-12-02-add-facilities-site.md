@@ -31,6 +31,8 @@ Status: implemented
 
 **0.0.9 的应用侧变化**：白名单新增 `post-writing`（帖子创作）技能的一对覆盖键 `override:skill-post-writing-description` / `override:skill-post-writing-instructions`，总数到 23 个、技能从 8 组到 9 组；`description` 用 `short-chunk`、`instructions` 用 `article`。两键都未登记 zod schema，按任意文本放行。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变。读取方是 `faary` 的 `agent-worker` 里的 `post-writing` 内置技能（应用仓库 note `2026-12-08-post-writing-skill.md`，不在本仓库）；本仓库当前 pin 的 worker `0.0.19` 尚未包含该技能（源码提交在 `worker-0.0.19` tag 之后），所以在 worker 升级到含该技能的版本之前，这两个键只会留在 Valkey 里、不会被读取。
 
+**0.0.10 的应用侧变化**：白名单新增 dispatcher 派发的 worker 子任务 agent 的两个覆盖键 `override:worker-instructions`（system prompt，`size_type: article`、未登记 zod schema，按任意文本放行）与 `override:worker-think`（思考深度，`size_type: one-line`、复用 `thinkLevel` schema，须保存为 JSON 字符串），总数到 25 个；两项放在 guest 键之后、技能键之前，列表顺序只影响界面展示。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变。读取方是 `xxx.agent` 新增的 `WorkerWorkflow`（应用仓库 note `2026-12-08-worker-sub-task-agent.md`，不在本仓库）：它用自己的 `FacilitiesInstructionProvider`（`built_in` 为 `worker_instructions.md`）与 `THINK_FACILITIES_KEY`，不再复用 dispatcher 的键。本仓库当前 pin 的 worker `0.0.19` 尚未包含 `WorkerWorkflow`（源码提交在 `worker-0.0.19` tag 之后），所以在 worker 升级到含该 workflow 的版本之前，这两个键只会留在 Valkey 里、不会被读取。
+
 **Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
 
 **入口**：集群侧只负责让 cloudflared 能访问 `site:3000`。Cloudflare 侧（Zero Trust → Networks → Tunnels → 同一个 tunnel 的 Public Hostname）需要人手工加一条 `HTTP http://site.facilities.svc.cluster.local:3000` 并配置 Cloudflare Access；tunnel 是 remotely-managed 的，路由不在本仓库。站点自身没有登录，又能改写 Valkey，因此在 Access 配好之前不要把它接到公网 hostname 上。
@@ -53,12 +55,12 @@ Status: implemented
 
 - `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
 - 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
-- 站点能改写白名单里的 23 个键（dispatcher prompt / think、guest prompt / think、9 组 skill 覆盖、developer list），而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
+- 站点能改写白名单里的 25 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、9 组 skill 覆盖、developer list），而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
 - 2026-12-07 起 `faary` 的 worker 0.0.17 让 content override 键（dispatcher / guest 指令、9 组 skill 覆盖）对**所有**会话生效、不再要求 `config:developer-list`（见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）：在站点上保存这些键等于改线上 prompt，影响包括匿名游客在内的全部会话；`config:developer-list` 现在只决定是否追加 Temporal run 链接。
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
 - `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
-- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
+- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
 - 后续模块（监控、发布、日志）应扩展现有 `site` Deployment/Service，而不是再建一个同名站点；新模块若需要新的后端地址，继续加环境变量。
 
 ## Verification
@@ -79,6 +81,8 @@ Status: implemented
 2026-12-04 同日把 tag 从 `0.0.7` 换到 `0.0.8` 后重跑只读校验：`kubectl kustomize namespaces/facilities` 渲染出的 `site` 镜像为 `0.0.8`，`kubectl apply --dry-run=client/server` 通过（server dry-run 在 orbstack context 下，`site` 对象仍未部署所以显示 created；未创建或修改任何集群对象）。
 
 2026-12-08 把 tag 从 `0.0.8` 换到 `0.0.9` 后重跑只读校验：`kubectl kustomize namespaces/facilities` 渲染出的 `site` 镜像为 `0.0.9`，`kubectl apply --dry-run=client/server` 通过（server dry-run 在 orbstack context 下，`deployment.apps/site` 显示 configured、其余对象 unchanged）；`kubectl diff -k namespaces/facilities -n facilities` 只显示 `site` 的镜像 tag 从 `0.0.8` 变为 `0.0.9`（另有 `last-applied-configuration` 注解与 `generation` 的联动差异）。未创建或修改任何集群对象，也没有执行真实 apply。
+
+2026-12-08 再把 tag 从 `0.0.9` 换到 `0.0.10`（集群里实际仍是 `0.0.8`，`0.0.9` 未被 apply）后重跑只读校验：`kubectl kustomize namespaces/facilities` 渲染出 9 个对象，`site` 镜像为 `0.0.10`；`kubectl apply --dry-run=client -k namespaces/facilities -n facilities` 与 `./namespaces/facilities/apply.sh --dry-run`（server dry-run）通过，`deployment.apps/site` 显示 configured、其余对象 unchanged；`kubectl diff -k namespaces/facilities -n facilities` 只有 `site` 的镜像从 `0.0.8` 变为 `0.0.10`（另有 `generation` 1 → 2 的联动差异）。未创建或修改任何集群对象，也没有执行真实 apply。
 
 ## Related
 

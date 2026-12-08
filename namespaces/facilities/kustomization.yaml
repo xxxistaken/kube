@@ -17,7 +17,7 @@ resources:
   - valkey-deployment.yaml
   - valkey-service.yaml
   # 内部开发人员用的运维站点（vinext / Next.js）：提供 Valkey 可编辑键的读写
-  # 界面（23 个键与格式校验），入口只放行 cloudflare 命名空间；见 README 的「facilities 单元」
+  # 界面（25 个键与格式校验），入口只放行 cloudflare 命名空间；见 README 的「facilities 单元」
   # 一节与 .agents/notes/implemented/feature/2026-12-02-add-facilities-site.md。
   - site-deployment.yaml
   - site-service.yaml
