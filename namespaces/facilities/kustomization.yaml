@@ -22,6 +22,9 @@ resources:
   - stateful-valkey-statefulset.yaml
   - stateful-valkey-headless-service.yaml
   - stateful-valkey-service.yaml
+  # EKS Auto Mode 的 StorageClass（集群级对象）：PVC 必须显式指定它，
+  # 否则没有默认 StorageClass 时 Pod 无法调度。
+  - stateful-valkey-storageclass.yaml
   # 内部开发人员用的运维站点（vinext / Next.js）：提供 Valkey 可编辑键的读写
   # 界面（25 个键与格式校验），由 Cloudflare Tunnel 转发到 site:3000；见 README 的
   # 「facilities 单元」一节与 .agents/notes/implemented/feature/2026-12-02-add-facilities-site.md。

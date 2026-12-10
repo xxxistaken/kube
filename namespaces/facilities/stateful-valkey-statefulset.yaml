@@ -77,12 +77,14 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
-  # 不写 storageClassName，使用集群默认 StorageClass；PVC 由 StatefulSet
-  # 控制器创建（data-stateful-valkey-0），大小 1Gi 与 development 的 valkey 一致。
+  # 显式使用本单元创建的 EKS Auto Mode StorageClass（EKS 没有默认 StorageClass）；
+  # PVC 由 StatefulSet 控制器创建（data-stateful-valkey-0），1Gi 与 development 的
+  # valkey 一致。本地 orbstack 没有 ebs.csi.eks.amazonaws.com，Pod 会停在 Pending。
   volumeClaimTemplates:
     - metadata:
         name: data
       spec:
+        storageClassName: stateful-valkey-gp3
         accessModes:
           - ReadWriteOnce
         resources:

@@ -1,0 +1,20 @@
+# EKS Auto Mode 不创建默认 StorageClass，必须显式声明一个引用
+# ebs.csi.eks.amazonaws.com 的 StorageClass 才能动态供应 EBS 卷。
+# 这是集群级对象（不属于任何命名空间），随 facilities 的 apply 一起创建；
+# 只供 stateful-valkey 使用，名字带前缀避免与集群里已有的 gp2 等冲突。
+# 本地 orbstack 没有该 CSI 驱动，stateful-valkey 会停在 Pending，
+# 同目录的临时 valkey / site / gotenberg 不受影响。
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: stateful-valkey-gp3
+provisioner: ebs.csi.eks.amazonaws.com
+volumeBindingMode: WaitForFirstConsumer
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: eks.amazonaws.com/compute-type
+        values:
+          - auto
+parameters:
+  type: gp3
+  encrypted: "true"
