@@ -32,7 +32,7 @@ Status: implemented
 
 ## Consequences
 
-- apply 后 Pod 换成 0.0.5，`SaveMarkdown` / `CreateExternalLink` 返回的 `cdn_address` 从空变成 `<前缀><资产 key>`（当前前缀 `https://faary.ai/s/`，本 note 交付时为 `https://gateway.faary.ai/s/`）；`ReadMarkdown` 的 `cdn_address` 回退同时生效。地址能否实际访问取决于 Cloudflare 侧该前缀路径的路由，本仓库不配置它。
+- apply 后 Pod 换成 0.0.5，`SaveMarkdown` / `CreateExternalLink` 返回的 `cdn_address` 从空变成 `<前缀><资产 key>`（当前前缀 `https://faary.ai/s/`，本 note 交付时为 `https://gateway.faary.ai/s/`）；`ReadMarkdown` 的 `cdn_address` 回退同时生效。地址能否实际访问取决于 website 侧该前缀路径的路由，本仓库不配置它；该路由现已提供（`/s/<key>` 经 locale 跳转后渲染 Markdown 资产），见 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)。
 - 客户端可以原样保存并回传 `cdn_address`，不必知道前缀；但换前缀后旧前缀的地址不再能作为回退输入，需要改用 key 或改写地址（上游约定的环境级限制）。这一点在 2026-12-09 换前缀时实际发生：`https://gateway.faary.ai/s/<key>` 形式的存量地址需要改用 `key`，见 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)。
 - 回退不做 key 与 `cdn_address` 的交叉校验；`cdn_address` 不匹配时错误信息仍是 `address.key is required`，没有新增错误码，调用方需要知道回退规则才能理解。
 - 回滚到 0.0.4 安全：没有 schema 变化，migration 仍是 0.0.3，也没有新增写入路径；只需把 tag 改回并重新 apply。

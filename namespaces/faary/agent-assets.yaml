@@ -128,8 +128,9 @@ spec:
             # 资产对外地址前缀：cdn_address = <归一化前缀><资产 key>。末尾斜杠由
             # 应用归一化（去尾斜杠再加一个），本值与归一化结果相同。回退按同一
             # 前缀剥离，换前缀后旧 cdn_address 不再能作为回退输入、需改用 key。
-            # faary.ai/s/ 的路由不在本仓库。已知 /s/<key> 被 website 的 locale
-            # 跳转接管（307 → /en/s/<key>，最终应用 404）；资产路由就绪前地址打不开。
+            # faary.ai/s/ 的路由不在本仓库：website 把 /s/<key> 按 Accept-Language
+            # 307 到 /<locale>/s/<key>，再由该页渲染 Markdown 资产（200）；key 不存在
+            # 或不是 12 位 base62 时 404，key 区分大小写。
             - name: AGENT_ASSETS_CDN_PREFIX
               value: "https://faary.ai/s/"
             # Cloudflare R2（S3 兼容）：服务只读 S3_BUCKET / S3_PREFIX，凭据、区域
