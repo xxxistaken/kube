@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: website
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.8
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
