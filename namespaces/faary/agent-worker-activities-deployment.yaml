@@ -77,7 +77,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.21
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.22
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -92,6 +92,12 @@ spec:
             # （golang-migrate）不读这个变量。要改级别就改这五处。
             - name: LOG_LEVEL
               value: INFO
+            # Firehose 投递流名：结构化日志（put_log / put_log_batch）写进这个流。
+            # 四个 worker 进程（dispatcher / activities / worker / guest）都注入；
+            # bridge 不写 Firehose，没有这个变量。写入权限走 SA `agent-worker`
+            # 的 Pod Identity，IAM 角色需要 firehose:PutRecord / PutRecordBatch。
+            - name: LOG_STREAM
+              value: AgentLogs
             # activities 负责 database activities，因此需要数据库连接参数。
             # Secret 里本服务的数据库凭据只有 agent_worker 的整条 URI 与密码、没有 host 键，
             # 所以 host 沿用 Temporal values 里同一串 Aurora 集群 writer endpoint
