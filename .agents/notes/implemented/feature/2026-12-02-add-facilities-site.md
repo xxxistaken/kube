@@ -55,7 +55,7 @@ Status: implemented
 
 - `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
 - 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
-- 站点能改写白名单里的 25 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、9 组 skill 覆盖、developer list），而 Valkey 本身无持久化：Pod 重建后所有键清空，站点的编辑也会一起消失——这是既有语义，不是站点引入的。
+- 站点能改写白名单里的 25 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、9 组 skill 覆盖、developer list），Valkey 的持久化由 StatefulSet 的 AOF + PVC 负责（2026-12-10 起，见 [stateful note](2026-12-10-add-facilities-stateful-valkey.md)）：Pod 重建后站点编辑的键仍在；删除 StatefulSet 不删 PVC。
 - 2026-12-07 起 `faary` 的 worker 0.0.17 让 content override 键（dispatcher / guest 指令、9 组 skill 覆盖）对**所有**会话生效、不再要求 `config:developer-list`（见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）：在站点上保存这些键等于改线上 prompt，影响包括匿名游客在内的全部会话；`config:developer-list` 现在只决定是否追加 Temporal run 链接。
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。

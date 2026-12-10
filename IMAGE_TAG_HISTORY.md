@@ -26,8 +26,7 @@
 | `development` | `postgres` StatefulSet | 主容器 | `postgres` | `18.7-trixie` | 本地开发数据库，库/用户 `faary` |
 | `development` | `valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 本地缓存，AOF 持久化 + 密码 |
 | `cloudflare` | `cloudflared` Deployment | 主容器 | `cloudflare/cloudflared` | `2026.12.0` | Tunnel connector，2 副本；2026-12-08 由 2026.11.2 升来 |
-| `facilities` | `valkey` Deployment | 主容器 | `valkey/valkey` | `9-trixie` | 开发期临时键值服务，无持久化、无密码 |
-| `facilities` | `stateful-valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 持久化版 Valkey：与临时 `valkey` 同镜像同配置（无密码、`--maxmemory 48mb`），AOF + 1Gi PVC（不写 `storageClassName`，依赖顶层 `cluster/` 的默认 StorageClass） |
+| `facilities` | `stateful-valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 持久化 Valkey（无密码、`--maxmemory 48mb`，AOF + 1Gi PVC，依赖顶层 `cluster/` 的默认 StorageClass）；Service `valkey:6379` 的 selector 指向它 |
 | `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.10` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.10 起白名单为 25 个键（新增 `override:worker-instructions` / `override:worker-think`，即 dispatcher 派发的 worker 子任务 agent 的指令与思考深度；`override:worker-think` 复用 think level 校验），think level 取值限定 `off` / `low` / `medium` / `high` / `max`，并对登记了 schema 的键做格式校验 |
 | `facilities` | `gotenberg` Deployment | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务（HTTP `:3000`）；2026-12-08 从 `faary` 迁来，由 `faary` 的 `tools` / `website` 通过 `http://gotenberg.facilities:3000` 调用 |
 

@@ -1,7 +1,7 @@
-# 持久化版 Valkey：配置与同目录的临时 valkey 一致（同一镜像、无密码、同样的
-# maxmemory 与探针），差别只在于数据落在 PVC 上——Pod 重建、滚动更新与节点
-# 漂移后数据仍在；删除 StatefulSet 不会删除 PVC，回收数据要手工删 PV/PVC。
-# 访问走 Service stateful-valkey:6379；同目录的 valkey 保持不变，两者互不影响。
+# 持久化 Valkey：无密码、--maxmemory 48mb、同样的 PING 探针；数据落在 PVC 上，
+# Pod 重建、滚动更新与节点漂移后仍在。删除 StatefulSet 不会删除 PVC，回收数据
+# 要手工删 PV/PVC。对外入口是同目录 valkey-service.yaml 的 Service valkey:6379
+# （selector 指向本 StatefulSet 的 Pod）；stateful-valkey-headless 只提供稳定标识。
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -31,9 +31,9 @@ spec:
             - name: valkey
               containerPort: 6379
               protocol: TCP
-          # 与 valkey 相同：无密码、--maxmemory 48mb（默认 noeviction，写满
-          # 返回错误而不是把容器 OOMKill）。区别是开启 AOF 并关掉 RDB：
-          # 数据写到 /data 的 AOF，重建 Pod 后自动重放。
+          # 无密码、--maxmemory 48mb（默认 noeviction，写满返回错误而不是把
+          # 容器 OOMKill）。开启 AOF 并关掉 RDB：数据写到 /data 的 AOF，
+          # 重建 Pod 后自动重放。
           args:
             - valkey-server
             - --dir
@@ -70,8 +70,8 @@ spec:
             requests:
               cpu: 100m
               memory: 64Mi
-            # 比临时 valkey 的 64Mi 上限高一档：AOF 重写会 fork 子进程做
-            # copy-on-write，64Mi 在接近 48mb 数据时可能被 OOMKill。
+            # AOF 重写会 fork 子进程做 copy-on-write，64Mi 在接近 48mb 数据时
+            # 可能被 OOMKill；128Mi 留出 headroom。
             limits:
               memory: 128Mi
           volumeMounts:

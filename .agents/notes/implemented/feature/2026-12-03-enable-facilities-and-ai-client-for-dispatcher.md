@@ -32,7 +32,7 @@ Status: implemented
 ## 前提与升级注意
 
 - **先加 Secret 键**：apply 前在 `faary/secrets` 写入 `aiClient`，值只能是 `openai` 或 `gemini`。键缺失时 dispatcher 会停在 `CreateContainerConfigError`；值非法时容器启动即退出（`click.Choice`）。本仓库无法校验集群侧是否已有该键（本地 context 没有 `faary` 命名空间）。
-- **facilities 侧准备**：0.0.9–0.0.16 的 developer 判定依赖 facilities 里的 `config:developer-list`；0.0.17 起内容覆盖不再需要名单，但 `override:*` 键本身变为对所有会话生效。Valkey 无持久化，facilities Pod 重建后名单与覆盖内容都会清空，需要重写。
+- **facilities 侧准备**：0.0.9–0.0.16 的 developer 判定依赖 facilities 里的 `config:developer-list`；0.0.17 起内容覆盖不再需要名单，但 `override:*` 键本身变为对所有会话生效。Valkey 在 2026-12-10 起改为持久化 StatefulSet（AOF + PVC，见 [stateful note](2026-12-10-add-facilities-stateful-valkey.md)），Pod 重建后名单与覆盖内容仍在；此前需要重写。
 - **in-flight workflow 的 replay**：应用 note 记载 0.0.9 引入的 local activity 会写 `MarkerRecorded`；升级前已在跑的 `dispatch-{uid}` 旧 history 没有该 marker，replay 会报非确定性错误，需要先 drain 或接受重建。本仓库只交付清单，是否 drain 由人决定。
 - **未 apply**：`faary` 是线上单元，只交付 `apply.sh` 命令，由人确认执行。
 

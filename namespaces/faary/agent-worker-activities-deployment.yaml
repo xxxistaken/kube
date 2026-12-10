@@ -23,7 +23,7 @@
 #
 # 另有跨单元依赖：主容器用 FACILITIES_REDIS_HOST 指向 facilities 单元的 Valkey
 # （valkey.facilities）。facilities 不是 development 单元，同样由人单独 apply；
-# 该实例无密码、无持久化，只放临时调试数据。
+# 该实例无密码、持久化（StatefulSet + PVC），存放调试配置与临时数据。
 apiVersion: apps/v1
 kind: Deployment
 metadata:

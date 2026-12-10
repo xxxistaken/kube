@@ -1,4 +1,6 @@
-# 调试时按服务名访问：valkey.facilities.svc.cluster.local:6379（简写 valkey:6379）。
+# 对外访问入口：valkey.facilities.svc.cluster.local:6379（简写 valkey:6379）。
+# 名称保留 valkey，消费方（faary 的 FACILITIES_REDIS_HOST、site 的 REDIS_URL）不用改；
+# selector 指向持久化 StatefulSet stateful-valkey 的 Pod。
 apiVersion: v1
 kind: Service
 metadata:
@@ -9,7 +11,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: valkey
+    app.kubernetes.io/name: stateful-valkey
   ports:
     - name: valkey
       port: 6379
