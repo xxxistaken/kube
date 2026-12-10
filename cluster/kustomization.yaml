@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# 顶层集群级对象单元：不属于任何命名空间，没有 managed-by 标签，也没有 apply.sh。
+# 由人手动应用（不会进入 namespaces/*/apply.sh 的批量循环）：
+#   kubectl apply -k cluster
+resources:
+  - default-storageclass.yaml

@@ -1,0 +1,20 @@
+# EKS Auto Mode 不创建默认 StorageClass；这里声明集群共享的默认 gp3 SC。
+# 只由人手动 apply（kubectl apply -k cluster），不放进 namespaces/facilities：
+# 它被所有命名空间共享，且本地 orbstack 没有 ebs.csi.eks.amazonaws.com。
+# 本地集群用自带的 local-path 默认 SC，不要应用本文件。
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ebs-gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.eks.amazonaws.com
+volumeBindingMode: WaitForFirstConsumer
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: eks.amazonaws.com/compute-type
+        values:
+          - auto
+parameters:
+  type: gp3
+  encrypted: "true"

@@ -10,19 +10,18 @@ Status: implemented
 
 ## Decision
 
-在 `namespaces/facilities/` 新增四个并列对象（含一个集群级 StorageClass），现有 `valkey` / `site` / `gotenberg` 一律不动：
+在 `namespaces/facilities/` 新增三个并列对象，现有 `valkey` / `site` / `gotenberg` 一律不动：
 
 - `stateful-valkey-statefulset.yaml`：单副本 StatefulSet `stateful-valkey`，`serviceName: stateful-valkey-headless`，镜像 `valkey/valkey:9-trixie`（与临时 `valkey` 同 tag，tag 记录见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)）。
   - **配置与临时 valkey 一致**：无密码、`--maxmemory 48mb`（默认 `noeviction`）、同样的 `valkey-cli -h 127.0.0.1 ping` 探针、`requests` `cpu: 100m` / `memory: 64Mi`、CPU 不设 limit。
-  - **持久化**：`--dir /data`、`--appendonly yes`、`--appendfsync everysec`，并用 `--save ""` 关掉 RDB（只留 AOF）；`volumeClaimTemplates` `data` 挂到 `/data`，1Gi `ReadWriteOnce`，`storageClassName: stateful-valkey-gp3`。
+  - **持久化**：`--dir /data`、`--appendonly yes`、`--appendfsync everysec`，并用 `--save ""` 关掉 RDB（只留 AOF）；`volumeClaimTemplates` `data` 挂到 `/data`，1Gi `ReadWriteOnce`，不写 `storageClassName`（依赖集群默认 StorageClass）。
   - **内存 limit 从 64Mi 提到 128Mi**：AOF 重写会 fork 子进程做 copy-on-write，64Mi 在接近 48mb 数据时可能被 OOMKill；其余资源参数不变。
   - **`terminationGracePeriodSeconds: 30`**：默认值显式写出，给 Valkey 收到 SIGTERM 后把 AOF 刷完的时间。
 - `stateful-valkey-headless-service.yaml`：`clusterIP: None` 的 `stateful-valkey-headless`，作为 governing Service 提供稳定标识 `stateful-valkey-0.stateful-valkey-headless.facilities.svc.cluster.local`。
 - `stateful-valkey-service.yaml`：ClusterIP Service `stateful-valkey:6379`，供应用按服务名连接。
-- `stateful-valkey-storageclass.yaml`：集群级 `StorageClass stateful-valkey-gp3`，`provisioner: ebs.csi.eks.amazonaws.com`（EKS Auto Mode 托管的 EBS CSI）、`type: gp3`、`encrypted: "true"`、`volumeBindingMode: WaitForFirstConsumer`，`allowedTopologies` 限定 `eks.amazonaws.com/compute-type: auto` 的节点。
-- `kustomization.yaml` 列出四个新资源；`apply.sh` 的 `prune_allowlist` 增加 `apps/v1/StatefulSet` 与 `storage.k8s.io/v1/StorageClass`。StatefulSet 控制器创建的 PVC 不带 `managed-by` 标签，故意不进 allowlist：删除 StatefulSet 不应连带删除数据，`--list-prune` 也不该把 PVC 当回收候选。
+- `kustomization.yaml` 列出三个新资源；`apply.sh` 的 `prune_allowlist` 增加 `apps/v1/StatefulSet`。StatefulSet 控制器创建的 PVC 不带 `managed-by` 标签，故意不进 allowlist：删除 StatefulSet 不应连带删除数据，`--list-prune` 也不该把 PVC 当回收候选。
 
-**集群存储前提**：目标 EKS 集群没有默认 StorageClass；唯一已有的 `gp2` 使用 in-tree provisioner `kubernetes.io/aws-ebs`，在 Kubernetes 1.37 与 EKS Auto Mode 下都不能供应卷——Auto Mode 要求 StorageClass 使用 `ebs.csi.eks.amazonaws.com`。因此本单元自己声明一个命名 StorageClass，并让 PVC 显式引用它，而不是依赖集群默认值或复用 `gp2`。该 StorageClass 是集群级对象，随 facilities 的 apply 一起创建；本地 orbstack 没有该 CSI 驱动，`stateful-valkey` 会停在 Pending，同目录的临时 `valkey` / `site` / `gotenberg` 不受影响。
+**存储前提**：PVC 不写 `storageClassName`，依赖集群默认 StorageClass。目标 EKS 集群原来没有默认 SC（唯一的 `gp2` 用已移除的 in-tree provisioner，EKS Auto Mode 不能用），为此在顶层 [`cluster/`](../../../../cluster/default-storageclass.yaml) 单元声明默认 SC `ebs-gp3`（`ebs.csi.eks.amazonaws.com`、gp3、加密、`WaitForFirstConsumer`），由人手动 `kubectl apply -k cluster`；本地 orbstack 自带 `local-path` 默认 SC，因此同一份 facilities 清单在本地也能启用。SC 不放进 facilities：它被所有命名空间共享，且本地没有该 CSI 驱动，放进来会让本地 Pod 停在 Pending。详见 [cluster note](../architecture/2026-12-10-add-cluster-default-storageclass.md)。
 
 **不切换任何消费方**：`facilities` 现有消费方仍指向临时实例——`faary` 的 `agent-worker-activities` 用 `FACILITIES_REDIS_HOST=valkey.facilities`，站点用 `REDIS_URL=redis://valkey:6379`。切换要连同站点的写入位置与 `faary` 的地址一起改，属于单独决策；本变更只交付新实例，两者并存。
 
@@ -32,8 +31,8 @@ Status: implemented
 
 - **把现有 `valkey` Deployment 原地改成 StatefulSet + PVC**——Service 名和消费方都不用改，但会把“重建即清空”的临时语义悄悄换成持久化，违反现有使用者的预期；而且 Deployment 与 StatefulSet 同名切换需要先删 Deployment，属于线上操作；落选。
 - **给现有 `valkey` 挂 PVC 但仍关 AOF**——卷上没有任何数据，等于没有持久化；落选。
-- **直接给 PVC 写 `storageClassName: gp2`**——集群里确实有 `gp2`，但它的 provisioner 是 `kubernetes.io/aws-ebs`（in-tree，现代 Kubernetes 已移除，EKS Auto Mode 不提供）；PVC 会停在 Pending（no volume plugin matched），且 Auto Mode 只接受由 `ebs.csi.eks.amazonaws.com` 供应的卷；落选。
-- **让集群管理员建一个默认 StorageClass，清单继续省略 `storageClassName`**——可行，但默认值是集群级隐式约定：本地 orbstack 与 EKS 的默认 StorageClass 不同，清单无法声明自己依赖哪一种，也不会随单元一起交付；显式命名 SC 可复现；落选。
+- **把 StorageClass 放进 facilities 单元、让 PVC 显式引用**——上一版的临时方案：EKS 能用，但集群级对象混进命名空间单元的回收边界，且本地 orbstack 没有 `ebs.csi.eks.amazonaws.com`，同一份清单在本地 apply 时 `stateful-valkey` 会停在 Pending；改为顶层 `cluster/` 的默认 SC 后落选。
+- **直接复用集群里已有的 `gp2`**——它的 provisioner 是 `kubernetes.io/aws-ebs`（in-tree，现代 Kubernetes 已移除，EKS Auto Mode 不提供）；PVC 会停在 Pending，Auto Mode 只接受由 `ebs.csi.eks.amazonaws.com` 供应的卷；落选。
 - **用 RDB（`--save`）而不是 AOF**——RDB 只保留快照点，最近一次 save 之后的写入会丢，手工维护的 prompt 覆盖不适合这种丢失窗口；AOF `everysec` 最多丢 1 秒；落选。
 - **沿用 `development` 的 512Mi 内存 limit**——这里数据上限只有 48mb，128Mi 已给 AOF 重写留出足够 headroom，也和临时实例的 64Mi 更接近；落选。
 - **复用临时 `valkey` 的 Service / 选择器**——两个工作负载共用一个 Service 会互相抢流量；新实例用独立标签 `app.kubernetes.io/name: stateful-valkey` 和独立 Service 名；落选。
@@ -43,10 +42,10 @@ Status: implemented
 
 ## Consequences
 
-- `facilities` 现在有 3 个 Deployment（`valkey`、`site`、`gotenberg`）+ 1 个 StatefulSet（`stateful-valkey`）+ 5 个 Service + 1 个集群级 StorageClass；唯一 PVC 是 `data-stateful-valkey-0`（1Gi，由 `stateful-valkey-gp3` 供应）。
-- StorageClass 是集群级对象，带 `managed-by: facilities`，随 facilities 的 apply 创建，`--list-prune` 的 allowlist 因此增加 `storage.k8s.io/v1/StorageClass`（集群级；`-n` 对它无效）。
-- 本地 orbstack 没有 `ebs.csi.eks.amazonaws.com`，在本地 apply facilities 时 `stateful-valkey` 会停在 Pending（临时 valkey / site / gotenberg 正常）；本地需要持久化时要另配 `local-path` 或只在 EKS 应用这个工作负载。
-- **从无 SC 的首版升级要重建**：`volumeClaimTemplates` 在已有 StatefulSet 上不可修改，PVC 的 `storageClassName` 也不可变；已 apply 过首版的集群要先 `kubectl -n facilities delete statefulset stateful-valkey`、再 `kubectl -n facilities delete pvc data-stateful-valkey-0`，然后重新 apply。
+- `facilities` 现在有 3 个 Deployment（`valkey`、`site`、`gotenberg`）+ 1 个 StatefulSet（`stateful-valkey`）+ 5 个 Service；唯一 PVC 是 `data-stateful-valkey-0`（1Gi），由集群默认 StorageClass 供应（EKS 是 `cluster/` 的 `ebs-gp3`，本地是 `local-path`）。
+- 默认 SC 在顶层 `cluster/`，不随 `apply.sh` 创建：EKS 上要先手动 `kubectl apply -k cluster`，否则新 PVC 仍无法调度。`cluster/` 没有 `apply.sh` 与 `managed-by` 标签，`--list-prune` 不覆盖它。
+- 本地 orbstack 的 `local-path` 本来就是默认 SC，本地 apply facilities 时 `stateful-valkey` 可直接启用；不要在本地应用 `cluster/`（没有该 CSI 驱动，而且会多一个默认 SC）。
+- **从无 SC / 旧 SC 版本升级要重建**：`volumeClaimTemplates` 在已有 StatefulSet 上不可修改，PVC 的 `storageClassName` 也不可变；先 `kubectl -n facilities delete statefulset stateful-valkey`、再 `kubectl -n facilities delete pvc data-stateful-valkey-0`，然后重新 apply。若上一版的 `stateful-valkey-gp3` SC 已经应用，也要手工删掉。
 - 数据在 Pod 重建、滚动更新、节点漂移后保留；删除 StatefulSet 不删 PVC，要清空必须手工 `kubectl -n facilities delete pvc data-stateful-valkey-0`（`apply.sh` 不删除对象，`--list-prune` 也不列 PVC）。
 - 无密码，任何能访问 `facilities` 的 Pod 都能读写，与临时实例同一安全边界；能写这些键仍等于能改线上 prompt。
 - 两个 Valkey 并存，端口都是 6379、Service 名不同；跨命名空间访问写 `stateful-valkey.facilities:6379`。
@@ -57,14 +56,14 @@ Status: implemented
 
 2026-12-10 的状态：
 
-- 首次 apply 到 EKS（kubectl context `faary`）时 PVC 无法调度，报 `Failed to schedule pod, unbound pvc must define a storage class (PersistentVolumeClaim=facilities/data-stateful-valkey-0, StorageClass=)`——该集群没有默认 StorageClass。随后按 EKS Auto Mode 的要求补了 `stateful-valkey-gp3` 并在 PVC 模板里显式引用；这是本 note 与清单当前的状态。
-- `kubectl kustomize namespaces/facilities` 渲染通过，包含 `StorageClass/stateful-valkey-gp3`、`Service/stateful-valkey`、`Service/stateful-valkey-headless`、`StatefulSet/stateful-valkey`，都带 `managed-by: facilities`；PVC 模板带 `storageClassName: stateful-valkey-gp3`。
-- 本机只有未运行的 orbstack 集群，没有该 EKS 的 kubeconfig，无法执行 server dry-run 或观察 PVC 绑定。修复后仍未验证成功调度：需人工 apply 后确认 `kubectl -n facilities get pvc` 为 `Bound`、Pod 为 `Running`，再写入 key、删除 `stateful-valkey-0` 验证重建后 key 仍在。
+- 首次 apply 到 EKS（kubectl context `faary`）时 PVC 无法调度，报 `Failed to schedule pod, unbound pvc must define a storage class (PersistentVolumeClaim=facilities/data-stateful-valkey-0, StorageClass=)`——该集群没有默认 StorageClass。随后按 EKS Auto Mode 的要求在顶层 `cluster/` 声明默认 SC `ebs-gp3`，清单里的 PVC 继续不写 `storageClassName`。
+- `kubectl kustomize namespaces/facilities` 渲染通过，包含 `Service/stateful-valkey`、`Service/stateful-valkey-headless`、`StatefulSet/stateful-valkey`；StatefulSet 的 `volumeClaimTemplates` 不含 `storageClassName`。`kubectl kustomize cluster` 渲染出默认 `StorageClass/ebs-gp3`。
+- 本机只有未运行的 orbstack 集群，没有该 EKS 的 kubeconfig，未执行任何 apply。需要人先在 EKS 上 `kubectl apply -k cluster`，再按上面的“从无 SC / 旧 SC 版本升级要重建”删掉旧对象、重新 apply facilities；验证 `kubectl -n facilities get pvc` 为 `Bound`、Pod 为 `Running`，再写入 key、删除 `stateful-valkey-0` 确认重建后 key 仍在。
 
 ## Related
 
+- 顶层 `cluster/` 与默认 StorageClass：[cluster note](../architecture/2026-12-10-add-cluster-default-storageclass.md)
 - 临时 Valkey 与 `facilities` 单元：[facilities Valkey note](2026-12-01-add-facilities-valkey.md)
 - 持久化的参考实现（本地开发）：[development Valkey note](2026-11-19-add-development-valkey.md)
 - 镜像 tag：[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)
-- 单元说明：[`README.md`](../../../../README.md) 的「`facilities` 单元」一节
-- EKS Auto Mode 的 StorageClass 要求：[Create a storage class](https://docs.aws.amazon.com/eks/latest/userguide/create-storage-class.html)
+- 单元说明：[`README.md`](../../../../README.md) 的「`facilities` 单元」与「顶层 `cluster/`」两节
