@@ -17,7 +17,7 @@ Status: implemented
 
 1. **镜像**：五份 Deployment（`agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-sub-task-demo` / `agent-bridge`）一起从 `0.0.18` 换到 `0.0.19`；init 迁移镜像仍是 `agent-worker-migration:0.0.3`。
 2. **`tiktok_shop` 平台**：`_ACCOUNT_PLATFORMS` 从三个平台扩到 `tiktok` / `instagram` / `gmail` / `tiktok_shop`，`temporal__list_account_connection` 的 `platform` 过滤与 `temporal__connect_account` 的 `platform` 参数都接受它，两处拒绝文案与两个工具描述同步列出四个平台；`temporal_instructions.md` 说明 `tiktok_shop` 与 `tiktok` 是两条独立授权（前者只给 TikTok Shop 联盟数据），只有 `tiktok` 连接时不要拿账号数据顶替。`temporal__disconnect_account` 按 `connection_id` 工作，不变。
-3. **run 链接落点**：`_append_run_id` 对 `image` / `document` 消息，在 caption 与 content 都为空时把链接写进 `caption`。0.0.18 及以前写进 `content`，指望客户端在 caption 为空时回退到 content；这类媒体消息实际上没有可展示的正文，链接对用户不可见。text 消息与已有 caption / content 的媒体消息行为不变；`template` 仍不追加（记 info 日志）。
+3. **run 链接落点**：`_append_run_id` 对 `image` / `document` 消息，在 caption 与 content 都为空时把链接写进 `caption`。0.0.18 及以前写进 `content`，指望客户端在 caption 为空时回退到 content；这类媒体消息实际上没有可展示的正文，链接对用户不可见。text 消息与已有 caption / content 的媒体消息行为不变；`template` 仍不追加（记 info 日志）。0.0.21 起追加的内容包成 `Trace: <链接> here`，caption 不再只剩一条裸 URL，见 [0.0.21 note](2026-12-10-upgrade-faary-agent-worker-0.0.21.md)。
 4. **用量日志**：`AgentWorkflow.run()` 每轮 `invoke_agent` 返回后记一行 `agent round usage`（`round` / `session` / `run_id` / `input` / `cached` / `output` / `reasoning` / `total` 与完整 `usage_details`），`cached` 取 provider 报告的 prompt cache 命中数。只是日志，不新增 activity / timer / signal。
 5. **清单只换 tag 并补注释**：dispatcher 的文件头补 `tiktok_shop`、run 链接与用量日志三项行为；环境变量、Secret 引用与 migration 全部不变。
 6. **技能文案归属**（`4dd585a`）是源码仓库的流程变化，本仓库不涉及。
@@ -50,7 +50,7 @@ Status: implemented
 - 上线后登录用户的 `connect_account` 会接受 `tiktok_shop`，但 tools 未配置时调用失败；指令已经要求模型向用户解释平台差异，可能出现「引导授权 → 服务端报错」的体验，直到 tools 补齐配置。
 - 游客（`uid=0`）不注册这三个账号工具，不受影响。
 - 每轮多一行 INFO 日志并附带完整 usage dict；日志量随对话轮次与 tool 循环增长，需要时用 `LOG_LEVEL` 或日志平台过滤。
-- 空 caption 的图片 / 文件消息如果又命中 developer run 链接，用户会看到一条只有链接的 caption；这是 developer 调试场景，普通用户不触发。
+- 空 caption 的图片 / 文件消息如果又命中 developer run 链接，caption 里会多出调试用的 run 链接（0.0.21 起是 `Trace: <链接> here`，此前是裸 URL）；这是 developer 调试场景，普通用户不触发。
 - 未在线上 apply：`faary` 不是 `development` 单元，本仓库只做只读校验，实际发布由人确认后执行。
 
 ## Testing

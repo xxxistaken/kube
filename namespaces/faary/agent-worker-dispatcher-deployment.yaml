@@ -28,8 +28,10 @@
 # 白名单含 tiktok_shop（与 tiktok 是两条独立授权，只给 TikTok Shop 联盟数据）；
 # 工具层只做白名单校验，该平台能否真的授权取决于 tools 是否已配置 TIKTOK_SHOP_*。
 #
-# run 链接：developer 回复末尾的 Temporal run 链接，在媒体消息的 caption 与 content
-# 都为空时写进 caption；纯文本与已有 caption 的媒体消息行为不变。
+# run 链接：config:developer-list 命中的会话才追加。workflow 的最终回复在正文末尾补
+# 链接；模型用 temporal__send_message 发消息时以 `Trace: <链接> here` 形式追加，媒体
+# 消息写进实际展示的 caption 或 content（两者都为空时写进 caption），避免出现只有 URL
+# 的 caption。
 #
 # 用量日志：每轮 agent 结束记一行 `agent round usage`（输入 / 缓存命中 / 输出 /
 # 推理 token 数），只是日志，不改变 workflow 的命令序列。
@@ -73,7 +75,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.20
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.21
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
