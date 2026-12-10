@@ -47,6 +47,12 @@ Status: implemented
 - `grep` 检查 `namespaces/**/*.yaml` 的注释中不再有 `0.0.x 起` 这类版本叙述或变更日期；note 路径里的日期除外；
 - 未 apply：`faary` / `cloudflare` / `facilities` 都是非 development 单元，只由人确认后执行各自的 `apply.sh`。
 
+2026-12-10 复查（agent-worker `0.0.21` 升级后）：
+
+- 发现规则被后来的升级改回去的版本叙述，改写为现状而不改任何字段：`agent-worker-activities` 的「迁移 0.0.3 起 …；0.0.4 再 …」与「0.0.20 起 agent assets …」、`agent-worker-worker` 的「迁移 0.0.4 的 …」、`agent-worker-dispatcher` 的「migration 0.0.4 已加 `worker` 枚举」、`agent-assets` 的「0.0.7 起 …」「0.0.6 及以前 …」「2026-12-09 起，此前 …」「0.0.5 依次应用 …」「0.0.7 的代码与 0.0.6 及以前 …」与「2026-12-09 探测 …」；
+- 改写后 `kubectl kustomize namespaces/faary` 的输出与改写前逐字节相同（`diff -q` 无差异），说明只动了注释；
+- 重新 `grep`：`namespaces/**/*.yaml` 里不再有 `X.Y.Z 起` / `及以前` / `此前的` / `原先` 这类版本叙述，剩下的日期只在 note 路径里。
+
 ## Related
 
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：镜像与 chart 的当前值与更新历史。

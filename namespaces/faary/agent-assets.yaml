@@ -5,20 +5,18 @@
 # 只存外部链接 URL（由 ck_assets_content_by_type 约束）。镜像 tag 与更新历史见
 # IMAGE_TAG_HISTORY.md。
 #
-# 0.0.7 起对外资产 key 是 12 位 base62 文本（`0-9A-Za-z`，约 71 bit 随机量）：
-# 由服务生成、存进 assets.key（uuid → text，见迁移 3_short_asset_key），不再是
-# 22 位 base64url 编码的 UUID。key 同时是 R2 对象名后缀，CDN 侧可直接按
-# markdown/<key> 读对象，不解码、不查库、不调用本服务；0.0.6 及以前分发的
-# 22 位 key / 旧链接不再可用（上线时表为空、链接尚未分发，见 2026-12-09 升级 note）。
+# 对外资产 key 是 12 位 base62 文本（`0-9A-Za-z`，约 71 bit 随机量）：由服务生成、
+# 存进 assets.key（迁移 3_short_asset_key 把该列改成 text 并加
+# ck_assets_key_format），不是 UUID 的可逆编码。key 同时是 R2 对象名后缀，CDN 侧
+# 可直接按 markdown/<key> 读对象，不解码、不查库、不调用本服务。
 #
 # 读取地址：ReadMarkdown 优先用 address.key；key 为空时把 address.cdn_address
 # 去掉 AGENT_ASSETS_CDN_PREFIX 前缀后的剩余部分当作 key。清单把前缀设为
-# https://faary.ai/s/（2026-12-09 起，此前是 https://gateway.faary.ai/s/），
-# 服务返回的 cdn_address 就是 `https://faary.ai/s/<资产 key>`；客户端传 key 或
-# cdn_address 任一个都能读回，两者都传时 key 优先；key 不是 12 位 base62 时
-# 返回 InvalidArgument。
+# https://faary.ai/s/，服务返回的 cdn_address 就是 `https://faary.ai/s/<资产 key>`；
+# 客户端传 key 或 cdn_address 任一个都能读回，两者都传时 key 优先；key 不是 12 位
+# base62 时返回 InvalidArgument。
 #
-# 0.0.6 起 ReadMarkdownRequest.meta_only=true 只返回元数据：完成地址解析、
+# ReadMarkdownRequest.meta_only=true 只返回元数据：完成地址解析、
 # 元数据查询、markdown 类型与过期校验后直接返回，跳过 R2 正文读取，content
 # 为空；错误语义（InvalidArgument / NotFound）与默认 false 时的行为都不变。
 #
@@ -65,7 +63,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         # 迁移文件名必须是 `{version}_{title}.{up|down}.sql`（下划线分隔）。
-        # 0.0.5 依次应用 1_init → 2_markdown_s3_only → 3_short_asset_key：
+        # 依次应用 1_init → 2_markdown_s3_only → 3_short_asset_key：
         # `2_markdown_s3_only` 要求存量 Markdown 行的 content 为空；
         # `3_short_asset_key` 把 assets.key 从 uuid 改成 text 并加
         # ck_assets_key_format（^[0-9A-Za-z]{12}$），**要求 assets 表为空**，
@@ -73,8 +71,9 @@ spec:
         # 旧 Pod 继续服务。失败会留下 dirty 版本：2 失败时先 `migrate force 1`，
         # 3 失败时先 `migrate force 2`，修完再重试。变量名只用于 args 里的 $(...)
         # 展开，迁移镜像本身不读它。
-        # 0.0.7 的代码与 0.0.6 及以前的 schema 互不兼容（旧代码按 uuid 查列），
-        # 发布顺序是停旧实例 → 跑迁移 → 起新服务，见 2026-12-09 升级 note。
+        # 当前二进制与按 uuid 查列的旧 schema 互不兼容；发布顺序是停旧实例 →
+        # 跑迁移 → 起新服务，见 .agents/notes/implemented/feature/
+        # 2026-12-09-upgrade-faary-agent-assets-short-base62-key.md。
         - name: migrate
           image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.5
           imagePullPolicy: IfNotPresent
@@ -129,9 +128,8 @@ spec:
             # 资产对外地址前缀：cdn_address = <归一化前缀><资产 key>。末尾斜杠由
             # 应用归一化（去尾斜杠再加一个），本值与归一化结果相同。回退按同一
             # 前缀剥离，换前缀后旧 cdn_address 不再能作为回退输入、需改用 key。
-            # faary.ai/s/ 的路由不在本仓库。2026-12-09 探测：/s/<key> 仍被
-            # website 的 locale 跳转接管（307 → /en/s/<key>，最终应用 404），
-            # 旧前缀 gateway.faary.ai 同样如此；资产路由就绪前地址打不开。
+            # faary.ai/s/ 的路由不在本仓库。已知 /s/<key> 被 website 的 locale
+            # 跳转接管（307 → /en/s/<key>，最终应用 404）；资产路由就绪前地址打不开。
             - name: AGENT_ASSETS_CDN_PREFIX
               value: "https://faary.ai/s/"
             # Cloudflare R2（S3 兼容）：服务只读 S3_BUCKET / S3_PREFIX，凭据、区域

@@ -39,7 +39,8 @@
 # worker 子任务：dispatcher 通过 `task_management__create_sub_task(task_type="worker")`
 # 把耗时工作派发到 `worker` 任务队列，由 agent-worker-worker 消费；用户回复再用
 # `task_management__dispatch_message_to_worker(task_id, message_id, ...)` 转发。
-# 两条链路都要求 agent-worker-worker 已部署，且 migration 0.0.4 已加 `worker` 枚举。
+# 两条链路都要求 agent-worker-worker 已部署，且 activities 的迁移 init 已应用
+# `00006_worker_sub_task`（`worker` 枚举）。
 #
 # 长文档 assets：模型可用 `assets__save_markdown` / `assets__read_markdown` /
 # `assets__list_markdown` 生成并回读 Markdown 资产；activity 注册在 activities 上，

@@ -8,10 +8,10 @@
 # 与子命令 `up`。只有本进程直接访问数据库，因此迁移 init 只挂在这里；扩到多副本
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
-# 迁移 0.0.3 起创建 `trigger_message`（OAuth 完成事件唤醒 agent 用）与登录用户
-# dispatch history 的 uid 唯一索引；0.0.4 的 `00006_worker_sub_task` 再给
-# `agent_sub_task_type` 与 `trigger_target` 各加 `worker` 枚举值。唯一索引要求
-# `(uid, message_id) where uid > 0` 无重复，应用前先只读核对。
+# 迁移保证的 schema：`trigger_message`（OAuth 完成事件唤醒 agent 用）、登录用户
+# dispatch history 的 `(uid, message_id) where uid > 0` 唯一索引（要求库里无重复，
+# 应用前先只读核对），以及 `agent_sub_task_type` 与 `trigger_target` 的 `worker`
+# 枚举值（`00006_worker_sub_task`，worker 的 trigger 查询依赖它）。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
@@ -141,7 +141,7 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryTools
-            # 0.0.20 起 agent assets 的 Markdown 读写 activity 注册在本进程；
+            # agent assets 的 Markdown 读写 activity 注册在本进程；
             # 服务地址用 headless Service，理由同 message / account / tools：
             # DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
             - name: AGENT_ASSETS_SERVICE

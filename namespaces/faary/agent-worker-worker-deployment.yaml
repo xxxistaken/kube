@@ -7,8 +7,8 @@
 #
 # 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
 # init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
-# 迁移 0.0.4 的 `00006_worker_sub_task` 给 `agent_sub_task_type` 与 `trigger_target`
-# 各加 `worker` 枚举值；迁移未执行时 WorkerWorkflow 的 TemporalContext 查询会报错。
+# 迁移 `00006_worker_sub_task` 给 `agent_sub_task_type` 与 `trigger_target` 各加
+# `worker` 枚举值；迁移未执行时 WorkerWorkflow 的 TemporalContext 查询会报错。
 #
 # 前提：同命名空间存在 Secret `secrets`（本进程用键 aiClient / aiBase / aiKey /
 # aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
