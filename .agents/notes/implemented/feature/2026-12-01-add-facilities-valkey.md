@@ -21,17 +21,19 @@ Status: implemented
   - **`--maxmemory 48mb` + 默认 `noeviction`**：数据面留在容器 64Mi 上限之下，写满时写入返回 OOM 错误，而不是把整个容器 OOMKill。
   - **探针**：`valkey-cli -h 127.0.0.1 ping` 等于 `PONG`；没有密码，不需要 `-a`。
 - `valkey-service.yaml`：ClusterIP `valkey:6379`；从 `faary` 访问用 `valkey.facilities.svc.cluster.local:6379`。
-- `apply.sh`：从 `cloudflare` 的脚本复制，命名空间名仍由目录名推出；`prune_allowlist` 为 `core/v1/Namespace`、`core/v1/Service`、`apps/v1/Deployment`（2026-12-02 起加 `networking.k8s.io/v1/NetworkPolicy`）；运行提示与注释改为“`facilities` 不是 `development` 单元，不自动 apply”。
+- `apply.sh`：从 `cloudflare` 的脚本复制，命名空间名仍由目录名推出；`prune_allowlist` 为 `core/v1/Namespace`、`core/v1/Service`、`apps/v1/Deployment`（2026-12-02 起加 `networking.k8s.io/v1/NetworkPolicy`，2026-12-10 起加 `apps/v1/StatefulSet`）；运行提示与注释改为“`facilities` 不是 `development` 单元，不自动 apply”。
 
 **应用边界**：`facilities` 不是 `development` 单元，按[非 development 不自动 apply 的规则](../process/2026-11-29-no-auto-apply-non-development.md)只由人确认后执行；本变更只交付配置与只读校验，没有在集群创建任何对象。规则按单元名判定，而不是按依赖是否自包含判定——即使 `facilities` 的依赖全在单元内，它也不属于 `development`。
 
 **后续增补（2026-12-02）**：同目录新增内部运维站点 `site`（Deployment + Service:3000 + 只放行 `cloudflare` 的 NetworkPolicy），是独立决策，见 [site note](2026-12-02-add-facilities-site.md)；本 note 只记录 Valkey 本身。
 
+**后续增补（2026-12-10）**：新增并列的持久化版 StatefulSet `stateful-valkey`（AOF + PVC，无密码），临时 Valkey 本身不变；是独立决策，见 [stateful-valkey note](2026-12-10-add-facilities-stateful-valkey.md)。
+
 ## Alternatives considered
 
 - **复用 `development` 的 Valkey**——那个实例是本地开发的共享依赖（PVC + AOF + 密码），线上集群没有该单元，把调试数据写进去还会污染共享数据；落选。
 - **放进 `faary` 命名空间**——省一个单元，但调试工具与业务负载共享命名空间和回收边界，删减工具时容易误伤业务对象，业务 Secret / NetworkPolicy 也会被卷进来；落选。
-- **StatefulSet（+ 可选 PVC）**——与 `development` 同构，但没有持久化需求时 `volumeClaimTemplates`、headless Service 与稳定标识都没有收益；落选。
+- **StatefulSet（+ 可选 PVC）**——与 `development` 同构，但没有持久化需求时 `volumeClaimTemplates`、headless Service 与稳定标识都没有收益；落选。（2026-12-10 另以独立对象交付持久化版 `stateful-valkey`，不替代这里的临时实例，见 [stateful-valkey note](2026-12-10-add-facilities-stateful-valkey.md)。）
 - **保留 AOF 但用 `emptyDir`**——`emptyDir` 只在容器重启（而非 Pod 重建）时保留，调试数据本来就该随 Pod 消失，还多一份写盘；落选。
 - **沿用 `secrets/vkPassword` 加密码**——需要在 `facilities` 里另建 Secret，或让两个单元的密码耦合；用户明确不需要密码，数据也只是临时调试数据；落选。
 - **`--maxmemory-policy allkeys-lru`**——能避免写满报错，但会静默淘汰刚塞进去的 key，调试时更难判断数据是否还在；保留默认 `noeviction`，写满时显式报错；落选。
@@ -41,12 +43,12 @@ Status: implemented
 
 ## Consequences
 
-- 多一个命名空间单元：2026-12-02 起为 2 个 Deployment（`valkey`、`site`）+ 2 个 Service + 1 个 NetworkPolicy，均无 PVC；Valkey 的资源占用为 100m CPU request、64Mi 内存上限，站点见 [site note](2026-12-02-add-facilities-site.md)。
+- 多一个命名空间单元：2026-12-10 起为 3 个 Deployment（`valkey`、`site`、`gotenberg`）+ 1 个 StatefulSet（`stateful-valkey`，唯一带 PVC 的工作负载）+ 5 个 Service；临时 Valkey 与 `site` / `gotenberg` 仍不挂卷，`stateful-valkey` 见 [note](2026-12-10-add-facilities-stateful-valkey.md)。Valkey 的资源占用为 100m CPU request、64Mi 内存上限，站点见 [site note](2026-12-02-add-facilities-site.md)。
 - `valkey.facilities.svc.cluster.local:6379` **没有认证**，任何能访问该命名空间的 Pod 都能读写；只放临时调试数据与配置，不要放凭据或用户真实数据。
-- 数据不持久化：Pod 重建、滚动更新或节点漂移后数据清空；需要保留的数据不要放这里。2026-12-01 起它同时承载 `faary` 的 `agent-worker-dispatcher` 的 system prompt 动态配置，重建后要重新写入（见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）。
+- 数据不持久化：Pod 重建、滚动更新或节点漂移后数据清空；需要保留的数据不要放这里。2026-12-01 起它同时承载 `faary` 的 `agent-worker-dispatcher` 的 system prompt 动态配置，重建后要重新写入（见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）。2026-12-10 起同目录另有持久化版 `stateful-valkey`，见 [stateful-valkey note](2026-12-10-add-facilities-stateful-valkey.md)。
 - 消费方在别的命名空间，应用侧要用 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；在 `facilities` 里可简写 `valkey:6379`。2026-12-01 起 `faary` 的 `agent-worker-activities` 用固定值 `FACILITIES_REDIS_HOST=valkey.facilities` 访问（短名经 Pod 的 `svc.cluster.local` 搜索域解析，见 [agent-worker note](2026-11-30-add-faary-agent-worker-deployments.md)）；`agent-worker:0.0.6` 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，但地址同样只注入 activities；`facilities` 单元本身没有为此改动。
 - `--maxmemory 48mb` 与容器 64Mi 上限绑定：调整内存限制时要一起调整；写满后写入返回 OOM 错误，需要 `FLUSHALL` 或改配置。
-- 非 `development` 单元：agent / CI 不自动 apply，运维需要人工执行。集群里还没有 `facilities` 命名空间时，要先 `kubectl create namespace facilities`——`apply.sh` 的 server dry-run 预演不落盘，命名空间内对象会因 `namespaces "facilities" not found` 失败（真实 apply 会按渲染顺序先创建 Namespace，但预演在它之前运行）。`--list-prune` 报告 Namespace / Service / Deployment / NetworkPolicy。
+- 非 `development` 单元：agent / CI 不自动 apply，运维需要人工执行。集群里还没有 `facilities` 命名空间时，要先 `kubectl create namespace facilities`——`apply.sh` 的 server dry-run 预演不落盘，命名空间内对象会因 `namespaces "facilities" not found` 失败（真实 apply 会按渲染顺序先创建 Namespace，但预演在它之前运行）。`--list-prune` 报告 Namespace / Service / Deployment / StatefulSet / NetworkPolicy（不列 StatefulSet 控制器创建的 PVC）。
 
 ## Verification
 

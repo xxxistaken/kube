@@ -1,0 +1,90 @@
+# 持久化版 Valkey：配置与同目录的临时 valkey 一致（同一镜像、无密码、同样的
+# maxmemory 与探针），差别只在于数据落在 PVC 上——Pod 重建、滚动更新与节点
+# 漂移后数据仍在；删除 StatefulSet 不会删除 PVC，回收数据要手工删 PV/PVC。
+# 访问走 Service stateful-valkey:6379；同目录的 valkey 保持不变，两者互不影响。
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stateful-valkey
+  labels:
+    app.kubernetes.io/name: stateful-valkey
+    app.kubernetes.io/component: cache
+spec:
+  serviceName: stateful-valkey-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stateful-valkey
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stateful-valkey
+        app.kubernetes.io/component: cache
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: stateful-valkey
+          image: valkey/valkey:9-trixie
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: valkey
+              containerPort: 6379
+              protocol: TCP
+          # 与 valkey 相同：无密码、--maxmemory 48mb（默认 noeviction，写满
+          # 返回错误而不是把容器 OOMKill）。区别是开启 AOF 并关掉 RDB：
+          # 数据写到 /data 的 AOF，重建 Pod 后自动重放。
+          args:
+            - valkey-server
+            - --dir
+            - /data
+            - --save
+            - ""
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - everysec
+            - --maxmemory
+            - 48mb
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'test "$(valkey-cli -h 127.0.0.1 ping)" = "PONG"'
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'test "$(valkey-cli -h 127.0.0.1 ping)" = "PONG"'
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            # 比临时 valkey 的 64Mi 上限高一档：AOF 重写会 fork 子进程做
+            # copy-on-write，64Mi 在接近 48mb 数据时可能被 OOMKill。
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  # 不写 storageClassName，使用集群默认 StorageClass；PVC 由 StatefulSet
+  # 控制器创建（data-stateful-valkey-0），大小 1Gi 与 development 的 valkey 一致。
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi

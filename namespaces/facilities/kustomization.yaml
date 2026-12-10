@@ -16,6 +16,12 @@ resources:
   # .agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md。
   - valkey-deployment.yaml
   - valkey-service.yaml
+  # 持久化版 Valkey：StatefulSet + PVC，配置与上面的临时 valkey 一致（无密码、
+  # 同样的 maxmemory / 探针），区别是数据落在卷上；两者并存、Service 名不同。
+  # 见 .agents/notes/implemented/feature/2026-12-10-add-facilities-stateful-valkey.md。
+  - stateful-valkey-statefulset.yaml
+  - stateful-valkey-headless-service.yaml
+  - stateful-valkey-service.yaml
   # 内部开发人员用的运维站点（vinext / Next.js）：提供 Valkey 可编辑键的读写
   # 界面（25 个键与格式校验），由 Cloudflare Tunnel 转发到 site:3000；见 README 的
   # 「facilities 单元」一节与 .agents/notes/implemented/feature/2026-12-02-add-facilities-site.md。

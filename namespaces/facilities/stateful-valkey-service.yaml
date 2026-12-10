@@ -1,0 +1,18 @@
+# 应用连接用的 ClusterIP Service：stateful-valkey:6379（跨命名空间写
+# stateful-valkey.facilities:6379）。与临时 valkey 的 Service 同构、无密码。
+apiVersion: v1
+kind: Service
+metadata:
+  name: stateful-valkey
+  labels:
+    app.kubernetes.io/name: stateful-valkey
+    app.kubernetes.io/component: cache
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: stateful-valkey
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      protocol: TCP

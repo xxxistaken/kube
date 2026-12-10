@@ -12,7 +12,7 @@
 namespaces/<namespace>/    # 一个命名空间及其资源，如 Namespace、工作负载、Service、ResourceQuota
 ```
 
-`namespaces/faary/` 是业务主命名空间，名字取自品牌 `faary`：业务应用及其资源都归属这里。`namespaces/development/` 是给开发者本地环境用的便捷工程——承载本地开发/调试所需的共享依赖（当前为 PostgreSQL、Valkey 与 Temporal；Temporal 以 Helm release 管理，见下文），只在本机或本地集群应用，**不部署到任何生产环境**，也不属于业务负载。`namespaces/facilities/` 是开发期工具单元：一个无密码、无持久化的临时 Valkey，用来在调试时把数据快速塞进正在排查的服务，外加一个给内部开发人员改 Valkey 配置的运维站点，以及无状态文档渲染服务 `gotenberg`；它不是 `development` 单元，按下面的应用边界同样不自动 apply。
+`namespaces/faary/` 是业务主命名空间，名字取自品牌 `faary`：业务应用及其资源都归属这里。`namespaces/development/` 是给开发者本地环境用的便捷工程——承载本地开发/调试所需的共享依赖（当前为 PostgreSQL、Valkey 与 Temporal；Temporal 以 Helm release 管理，见下文），只在本机或本地集群应用，**不部署到任何生产环境**，也不属于业务负载。`namespaces/facilities/` 是开发期工具单元：一个无密码、无持久化的临时 Valkey，用来在调试时把数据快速塞进正在排查的服务，2026-12-10 起另有一个同配置、带 AOF + PVC 的持久化 StatefulSet `stateful-valkey`（与临时实例并存），外加一个给内部开发人员改 Valkey 配置的运维站点，以及无状态文档渲染服务 `gotenberg`；它不是 `development` 单元，按下面的应用边界同样不自动 apply。
 
 ## 应用
 
@@ -221,15 +221,16 @@ kubectl -n faary delete deploy agent-worker-sub-task-demo   # 0.0.20 起清单�
 
 细节、验证记录与取舍见 [note](.agents/notes/implemented/feature/2026-11-29-add-cloudflare-tunnel.md)。
 
-### `facilities` 单元：开发期的临时 Valkey、内部运维站点与文档渲染
+### `facilities` 单元：开发期的 Valkey（临时 + 持久化）、内部运维站点与文档渲染
 
-`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`）：单副本 Valkey（Deployment `valkey` + ClusterIP Service `valkey:6379`）是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空；2026-12-02 起同目录还有内部开发人员用的运维站点 `site`（Deployment + ClusterIP Service `site:3000`），提供 Valkey 可编辑键的读写界面（0.0.10 起白名单为 25 个键，并对登记了 schema 的键做格式校验）；2026-12-08 起从 `faary` 迁来的无状态文档渲染服务 `gotenberg` 也属于这个单元（Deployment + ClusterIP Service `gotenberg:3000`），只供 `faary` 的 `tools` / `website` 调用。
+`namespaces/facilities/` 是开发期工具单元（`managed-by: facilities`、独立 `apply.sh`）：单副本 Valkey（Deployment `valkey` + ClusterIP Service `valkey:6379`）是调试期间的临时数据通道——把一批数据快速写进正在排查的服务，用完即可清空；2026-12-10 起另有一个配置相同、但把数据持久化到 PVC 的 StatefulSet `stateful-valkey`（headless + ClusterIP Service `stateful-valkey:6379`），用来保留需要跨 Pod 重建存活的调试配置；2026-12-02 起同目录还有内部开发人员用的运维站点 `site`（Deployment + ClusterIP Service `site:3000`），提供 Valkey 可编辑键的读写界面（0.0.10 起白名单为 25 个键，并对登记了 schema 的键做格式校验）；2026-12-08 起从 `faary` 迁来的无状态文档渲染服务 `gotenberg` 也属于这个单元（Deployment + ClusterIP Service `gotenberg:3000`），只供 `faary` 的 `tools` / `website` 调用。
 
 - **为什么不用 `development` 的 Valkey**：那个实例是本地开发的共享依赖（PVC + AOF + 密码），调试却经常发生在线上集群，那里没有 `development` 单元；把调试数据写进共享实例也会污染它。
 - **镜像**：`valkey/valkey:9-trixie`（与 `development` 同 tag），tag 记录见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)。
 - **资源**：`requests` `cpu: 100m` / `memory: 64Mi`，`limits` `memory: 64Mi`（CPU 不设 limit）；`--maxmemory 48mb` 让数据面留在容器上限之下，写满时写入返回 OOM 错误，而不是把容器 OOMKill。
 - **无持久化、无密码**：不挂卷，关掉 RDB 与 AOF，Pod 重建即清空；任何能访问该命名空间的 Pod 都能读写，只放临时调试数据；2026-12-01 起它还承载 `agent-worker-dispatcher` 的 system prompt 动态配置（0.0.9 起由 dispatcher 的 `USE_FACILITIES=true` 启用；0.0.17 起内容覆盖对**所有**会话生效、不再要求 developer，0.0.11 起还包括 dispatcher / guest 的 think level 覆盖），因此不能当持久配置存储，每次重建后要重新写入；能写这些键就等于能改线上 prompt。
 - **访问**：集群内 `valkey.facilities.svc.cluster.local:6379`（在 `facilities` 里可简写 `valkey:6379`）；本机 `kubectl -n facilities port-forward svc/valkey 6379:6379`。消费方在别的命名空间时要写成 `<Service>.<Namespace>`（如 `valkey.facilities`）或 FQDN；当前消费方是 `faary` 的 `agent-worker-activities`（`FACILITIES_REDIS_HOST=valkey.facilities`，见上文 worker 一节）；0.0.6 起 facilities 里还存放 `dispatcher` 的 system prompt 动态配置，0.0.9 起 dispatcher 用 `USE_FACILITIES=true` 启用这些覆盖（0.0.17 起内容覆盖对所有会话生效），0.0.11 起 guest 也开同一开关读取 `override:guest-think`（0.0.17 起还包括 `override:guest-instructions`）；Redis 地址仍然只注入 activities（dispatcher / guest 经 activities 读写）。
+- **`stateful-valkey`（持久化版，2026-12-10）**：单副本 StatefulSet `stateful-valkey` + governing headless Service `stateful-valkey-headless`（稳定标识 `stateful-valkey-0.stateful-valkey-headless.facilities.svc.cluster.local`）+ ClusterIP Service `stateful-valkey:6379`。配置与上面的临时 `valkey` 一致——同一镜像、无密码、`--maxmemory 48mb`（默认 noeviction）、同样的 PING 探针、`requests` `cpu: 100m` / `memory: 64Mi`——只把持久化打开：关掉 RDB、开 AOF（`--appendfsync everysec`），数据写到 `/data` 的 PVC（`volumeClaimTemplates`，1Gi RWO，不写 `storageClassName`、用集群默认 StorageClass），Pod 重建、滚动更新与节点漂移后仍在。AOF 重写会 fork 子进程做 copy-on-write，内存 limit 因此从临时实例的 64Mi 提到 128Mi。**临时 `valkey` 保持不变，两者并存、互不影响**；没有消费方切换过来——`FACILITIES_REDIS_HOST` 仍指向 `valkey.facilities`、站点的 `REDIS_URL` 仍是 `redis://valkey:6379`，现有覆盖仍写在临时实例里、Pod 重建后仍会丢。删除 StatefulSet 不删 PVC（`apply.sh` 不删除、`--list-prune` 也不列 PVC），要清空数据须手工删 `data-stateful-valkey-0`。访问：集群内 `stateful-valkey.facilities.svc.cluster.local:6379`（同命名空间可简写 `stateful-valkey:6379`），本机 `kubectl -n facilities port-forward svc/stateful-valkey 6379:6379`。细节见 [persistent valkey note](.agents/notes/implemented/feature/2026-12-10-add-facilities-stateful-valkey.md)。
 - **`site`（内部运维站点）**：单副本 Deployment `site` + ClusterIP Service `site:3000`，镜像 `facilities/site`（vinext 打包的 Next.js 站点，tag 见 [`IMAGE_TAG_HISTORY.md`](IMAGE_TAG_HISTORY.md)），容器监听 `3000`，只注入 `REDIS_URL=redis://valkey:6379`（同命名空间短名；facilities 的 Valkey 无密码，URL 里没有认证段）；不需要 Secret、不挂卷。当前唯一功能是 Redis 配置编辑器：可编辑键的白名单在应用仓库里，0.0.10 起为 25 个键——`override:dispatcher-instructions`（`faary` 的 dispatcher system prompt）、`override:guest-instructions`（游客对话系统的 system prompt）、`override:dispatcher-think` / `override:guest-think`（dispatcher / 游客对话的思考深度）、`override:worker-instructions` / `override:worker-think`（dispatcher 派发的 worker 子任务 agent 的 system prompt 与思考深度；读取方是 `xxx.agent` 的 `WorkerWorkflow`，worker 0.0.20 起生效）、9 组 skill（含 `post-writing` 帖子创作）各自的 description / instructions 覆盖（`post-writing` 的读取方是 worker 内置技能，worker 0.0.20 起生效），以及 `config:developer-list`；登记了 zod schema 的键在保存前与写入前各校验一次——`config:developer-list` 要求 JSON 整数数组，三个 think 键要求 JSON 字符串且取值为 `off` / `low` / `medium` / `high` / `max`（例如 `"high"`），未登记 schema 的键仍按任意文本放行。`faary` 的 worker 0.0.12 起读取 dispatcher / guest 两个 think 键并按 JSON 解析，与站点的 JSON 字符串要求一致；0.0.13 修复 `create_chat_options` activity 未声明 async 后动态覆盖才真正生效（0.0.11 会回退 `THINK_LEVEL`），0.0.20 起 worker 子任务也读 `override:worker-*`，见上文 worker 一节。后续监控 / 发布 / 日志模块接进同一站点。
 - **站点入口**：集群内没有 NetworkPolicy 限制，任何 Pod 都能访问 3000；对外要在 Cloudflare Tunnel 给同一个 tunnel 加一条 Public Hostname `HTTP http://site.facilities.svc.cluster.local:3000` 并配 Cloudflare Access（远端管理，不在本仓库）——站点本身没有登录，且能改写 Valkey。本机调试用 `kubectl -n facilities port-forward svc/site 8080:3000`。
 - **以 nonroot 运行**：镜像以 nonroot 运行，清单再加 `runAsNonRoot: true`、`allowPrivilegeEscalation: false` 与 `capabilities.drop: [ALL]`；`3000` 是非特权端口，不需要 `NET_BIND_SERVICE`。`readOnlyRootFilesystem` 暂不设——还没确认 vinext 运行期是否写缓存，需要时先验证再开。
@@ -241,7 +242,7 @@ kubectl -n faary delete deploy agent-worker-sub-task-demo   # 0.0.20 起清单�
   ./namespaces/facilities/apply.sh
   ```
 
-Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md) 与 [site note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md)；`gotenberg` 迁来的原因、网络策略与迁移顺序见 [move note](.agents/notes/implemented/architecture/2026-12-08-move-faary-gotenberg-to-facilities.md)。
+Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents/notes/implemented/feature/2026-12-01-add-facilities-valkey.md)、[persistent valkey note](.agents/notes/implemented/feature/2026-12-10-add-facilities-stateful-valkey.md) 与 [site note](.agents/notes/implemented/feature/2026-12-02-add-facilities-site.md)；`gotenberg` 迁来的原因、网络策略与迁移顺序见 [move note](.agents/notes/implemented/architecture/2026-12-08-move-faary-gotenberg-to-facilities.md)。
 
 ### 每个命名空间自带的 `apply.sh`
 
@@ -261,7 +262,7 @@ Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents
 
 `--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
 
-`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`，`facilities` 另有 `core/v1/Service`、`apps/v1/Deployment`、`networking.k8s.io/v1/NetworkPolicy`）。漏列只会少报候选；新增资源类型时记得补一行。2026-12-08 全部 NetworkPolicy 从清单移除后，两个单元仍保留该类型，用来让 `--list-prune` 列出集群里残留的旧策略，供人确认后手工删除。
+`prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`，`facilities` 另有 `core/v1/Service`、`apps/v1/Deployment`、`apps/v1/StatefulSet`、`networking.k8s.io/v1/NetworkPolicy`）。漏列只会少报候选；新增资源类型时记得补一行。2026-12-08 全部 NetworkPolicy 从清单移除后，两个单元仍保留该类型，用来让 `--list-prune` 列出集群里残留的旧策略，供人确认后手工删除。
 
 ## 应用边界（非 `development` 不自动 apply）
 
@@ -272,7 +273,7 @@ Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents
 - 只读校验不受限制：`kubectl diff -k`、`apply.sh --dry-run`、`apply.sh --list-prune`、`helm template` 可以随时跑；
 - `faary` 的 Temporal 由 Helm 管理，`helm upgrade --install` 同属线上操作，按同一规则只给命令、等人工执行。
 
-`facilities` 虽然也只依赖单元内资源（没有 Secret、没有 PVC），但它不是 `development` 单元，规则按单元而不是按依赖判定，因此同样不自动 apply；需要时由人单独执行 `./namespaces/facilities/apply.sh`。`development` 例外是因为它的依赖（PostgreSQL、Valkey、Temporal）全在同一单元内，不依赖任何线上环境。决策记录：[note](.agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md)。
+`facilities` 虽然也只依赖单元内资源（没有 Secret；唯一的 PVC 由 `stateful-valkey` 的 `volumeClaimTemplates` 在应用时动态创建，要求集群有默认 StorageClass），但它不是 `development` 单元，规则按单元而不是按依赖判定，因此同样不自动 apply；需要时由人单独执行 `./namespaces/facilities/apply.sh`。`development` 例外是因为它的依赖（PostgreSQL、Valkey、Temporal）全在同一单元内，不依赖任何线上环境。决策记录：[note](.agents/notes/implemented/process/2026-11-29-no-auto-apply-non-development.md)。
 
 ## 约定
 
