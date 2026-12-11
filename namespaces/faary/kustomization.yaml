@@ -17,8 +17,13 @@ resources:
   - message.yaml
   - tools.yaml
   - shortlink.yaml
-  # website：官网、渠道绑定页、资产短链渲染与 OAuth 回调转发服务（HTTP :8000，无数据库）。
+  # website：渠道绑定页与 OAuth 回调转发服务（HTTP :8000，无数据库）；官网与
+  # /s/<key> 分享页自 2026-12-11 起由下面的 gateway-site 承载。
   - website.yaml
+  # gateway-site：产品官网 faary.ai 与分享报告页（vinext / Next.js，HTTP :3000）。
+  # 2026-12-11 起由 Cloudflare Worker 迁到 EKS，对外仍经 Cloudflare Tunnel；
+  # 分享页直接读 R2 的 markdown/<key>（S3 兼容接口），无数据库。
+  - gateway-site.yaml
   # agent-assets：agent 资产服务（gRPC :50050），元数据与外部链接 URL 存
   # Postgres、Markdown 正文存 Cloudflare R2；init 容器用 agent-assets-migration 跑迁移。
   - agent-assets.yaml

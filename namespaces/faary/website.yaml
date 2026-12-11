@@ -1,4 +1,7 @@
-# website：官网、渠道绑定页、资产短链渲染与 OAuth 回调转发服务（HTTP :8000）。
+# website：渠道绑定页与 OAuth 回调转发服务（HTTP :8000）。
+#
+# 2026-12-11 起官网页面（faary.ai）与 /s/<key> 分享页由同单元的 gateway-site
+# 承载；这里只保留渠道绑定页与回调转发（资产短链渲染仍依赖尚未上线的 brain）。
 #
 # 无数据库，不需要 migrate initContainer。
 # 镜像自带 ENTRYPOINT（/usr/local/bin/website-server），主容器不覆盖 command。

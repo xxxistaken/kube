@@ -4,9 +4,11 @@ Status: implemented
 
 ## Problem
 
-`faary` 需要一个面向公网的 Web 服务承载官网、渠道绑定页、资产短链渲染与 OAuth 回调转发，通过 Cloudflare Tunnel 对外暴露 HTTP 8000，并在集群内调用 `account`、`message`、`brain`（gRPC）和 `tools`（HTTP）。
+`faary` 需要一个面向公网的 Web 服务承载官网、渠道绑定页、资产短链渲染与 OAuth 回调转发，通过 Cloudflare Tunnel 对外暴露 HTTP 8000，并在集群内调用 `account`、`message`、`brain`（gRPC）和 `tools`（HTTP）。（2026-12-11 起官网与 `/s/<key>` 分享页已迁到 `gateway-site`，本服务只剩渠道绑定页与 OAuth 回调转发。）
 
 ## Decision
+
+2026-12-11 更新：官网页面与 `/s/<key>` 分享页已迁到 `gateway-site`（[note](2026-12-11-move-faary-gateway-to-eks.md)），本服务的职责是渠道绑定页与 OAuth 回调转发；下文与「官网」「资产短链渲染」相关的描述是 2026-12-01 交付时的状态，现不再由本服务提供。
 
 在 `namespaces/faary/` 新增 [website.yaml](../../../../namespaces/faary/website.yaml)（`Deployment/website` + `Service/website`）并接入 Kustomize 与 NetworkPolicy：
 
@@ -35,3 +37,4 @@ Status: implemented
 ## Related
 
 - NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。
+- 官网与 `/s/<key>` 分享页迁到 `gateway-site`（2026-12-11）：[note](2026-12-11-move-faary-gateway-to-eks.md)。

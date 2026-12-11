@@ -82,11 +82,11 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `grpcTokenFaaryMessage` | 调 `message` 的 gRPC token | 是 | `message` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `MESSAGE_SERVICE_TOKEN`；`website` 客户端 → `MESSAGE_GRPC_TOKEN` |
 | `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `TOOLS_SERVICE_TOKEN` |
 | `grpcTokenFaaryShortlink` | 调 `shortlink` 的 gRPC token | 是 | `shortlink` 服务端校验 → `GRPC_AUTH_TOKEN`；`tools` / `website` 客户端 → `SHORTLINK_GRPC_TOKEN` |
-| `grpcTokenAgentAssets` | 调 `agent-assets` 的 gRPC token | 是 | `agent-assets` 服务端校验 → `AGENT_ASSETS_GRPC_TOKEN`；`agent-worker-activities` → `AGENT_ASSETS_SERVICE_TOKEN`（0.0.20 起） |
+| `grpcTokenAgentAssets` | 调 `agent-assets` 的 gRPC token | 是 | `agent-assets` 服务端校验 → `AGENT_ASSETS_GRPC_TOKEN`；`agent-worker-activities` → `AGENT_ASSETS_SERVICE_TOKEN`（0.0.20 起）；`gateway-site` → `AGENT_ASSETS_GRPC_TOKEN`（2026-12-11 起；预留，镜像里当前没有页面调用 gRPC） |
 
 - 五个 `migrate` init 容器不注入这些 token（只连数据库）。
 - 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools`、`agent-worker-activities` 与 `agent-bridge`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
-- 轮换 `grpcTokenFaaryShortlink` 要重启 `shortlink`、`tools` 与 `website`；轮换 `grpcTokenAgentAssets` 要重启 `agent-assets` 与调用方 `agent-worker-activities`（0.0.20 起）。
+- 轮换 `grpcTokenFaaryShortlink` 要重启 `shortlink`、`tools` 与 `website`；轮换 `grpcTokenAgentAssets` 要重启 `agent-assets` 与调用方 `agent-worker-activities`（0.0.20 起）与 `gateway-site`（2026-12-11 起；它只把 token 注入环境，当前没有调用方代码，轮换不影响线上行为，重启只为与清单保持一致）。
 - `website` 只做客户端：它持有 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` 两个 token（注入为 `ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`），不注入 `grpcTokenFaaryTools`（到 `tools` 走内部 HTTP `http://tools:8000`）；`brain` 尚未上线，清单里也还没有 `grpcTokenFaaryBrain`。
 
 ### `account` 哈希密钥（1）
@@ -121,16 +121,16 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 | `smtpPassword` | SMTP 发信密码/授权码 | 是 | 仅 `tools` → `SMTP_PASSWORD` |
 | `r2SecretAccessKey` | Cloudflare R2 对象存储的 Secret Access Key，与 `R2_ACCESS_KEY_ID` 成对 | 是 | 仅 `tools` → `R2_SECRET_ACCESS_KEY` |
 | `tiktokShopAppSecret` | TikTok Shop 开放平台的 App Secret，与 `TIKTOK_SHOP_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_APP_SECRET` |
-| `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | 仅 `agent-assets` → `AWS_ACCESS_KEY_ID` |
-| `agentAssetsR2AccessKey` | `agent-assets` 用的 Cloudflare R2 Secret Access Key | 是 | 仅 `agent-assets` → `AWS_SECRET_ACCESS_KEY` |
-| `agentAssetsR2Endpoint` | `agent-assets` 用的 R2 S3 兼容 endpoint（`https://<account-id>.r2.cloudflarestorage.com`） | 否（地址） | 仅 `agent-assets` → `AWS_ENDPOINT_URL_S3` |
+| `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | `agent-assets` 与 `gateway-site`（同一套凭据）→ `AWS_ACCESS_KEY_ID` |
+| `agentAssetsR2AccessKey` | `agent-assets` 用的 Cloudflare R2 Secret Access Key | 是 | `agent-assets` 与 `gateway-site`（只调用 `GetObject`；凭据本身可写）→ `AWS_SECRET_ACCESS_KEY` |
+| `agentAssetsR2Endpoint` | `agent-assets` 用的 R2 S3 兼容 endpoint（`https://<account-id>.r2.cloudflarestorage.com`） | 否（地址） | `agent-assets` 与 `gateway-site` → `AWS_ENDPOINT_URL_S3` |
 
 - **键名是 `instagram*`**：`instagramAppSecret` / `instagramConfigId` / `instagramRedirectUri` 线上最初录入时少打了一个 `a`（`instgram*`），2026-11-30 已在 Secret 里修正；`instagramAppId` 拼写一直正确。代码与清单按 `instagram*` 读取，旧日志里的 `instgram*` 只是历史残留，不要照抄。
 - **前缀即平台**：`sendBlue*` 对应 SendBlue，`whatsApp*` 对应 WhatsApp Cloud API（注意驼峰是 `whatsApp`），`tiktok*` 对应 TikTok，`instagram*` 对应 Instagram，`fastmoss*` 对应 FastMoss（TikTok 电商数据）。同一平台的键一起轮换、一起核对。
 - **`FASTMOSS_CACHE_TTL` 不是 Secret**：它是 `tools` 清单里的固定值 `1m`（FastMoss 接口结果的进程内缓存时长），与 `fastmossApiKey` 无关；调低会增加对 FastMoss 的请求量。
 - **必须与平台后台一致**：`whatsAppVerifyToken`、`whatsAppAppSecret`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId`、`instagramAppId`、`instagramConfigId`、`instagramRedirectUri`、`tiktokRedirectUri` 差一个斜杠或大小写都会被拒，表现为回调验证失败或签名校验失败、消息进不来。
 - **`tiktokCredentialEncryptionKey` 不能直接换掉**：它加密存储了 TikTok 用户凭据（refresh token 等），替换前必须确认旧数据能解密，否则用户要重新授权。
-- **R2 有两套凭据**：`r2*` 是 `tools` 的（`R2_ACCESS_KEY_ID` 在清单里明文、`R2_SECRET_ACCESS_KEY` 取 Secret）；`agentAssetsR2*` 是 `agent-assets` 的（三个键都取 Secret，region 固定写 `auto`）。两套凭据独立轮换，不要互相拷贝；`agent-assets` 的 bucket 是 `faary-assets`。
+- **R2 有两套凭据**：`r2*` 是 `tools` 的（`R2_ACCESS_KEY_ID` 在清单里明文、`R2_SECRET_ACCESS_KEY` 取 Secret）；`agentAssetsR2*` 是 `agent-assets` 的（三个键都取 Secret，region 固定写 `auto`）。两套凭据独立轮换，不要互相拷贝；`agent-assets` 的 bucket 是 `faary-assets`。2026-12-11 起 `gateway-site` 复用 `agentAssetsR2*` 读同一个桶的 `markdown/<key>`（官网分享报告页），不新增 Secret 键；**“只读”指应用只调用 `GetObject`，凭据本身的权限与 `agent-assets` 相同（可写）**，需要真正最小权限时要另签发只读 R2 token。
 
 ### 清单侧写法
 

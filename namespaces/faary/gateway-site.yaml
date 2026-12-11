@@ -1,0 +1,149 @@
+# gateway-site：产品官网（faary.ai）与分享报告页 /s/<key>（vinext 打包的
+# Next.js，容器监听 3000）。
+#
+# 2026-12-11 起从 Cloudflare Worker（`faary-gateway`，Cloudflare 构建 +
+# VPC/R2 binding）迁到本单元：镜像用 Docker 打包，跑在 EKS 上，对外仍由
+# Cloudflare Tunnel 暴露。迁移动机与取舍见
+# .agents/notes/implemented/feature/2026-12-11-move-faary-gateway-to-eks.md。
+#
+# 无数据库、无 init 容器；对外只有 HTTP 3000。分享页直接从 R2 的
+# `markdown/<资产 key>` 读正文（S3 兼容接口，凭据复用 agent-assets 的那套
+# Secret 键，应用只调用 GetObject），不需要调 agent-assets 的 gRPC。
+#
+# 访问路径：浏览器 → Cloudflare（Public Hostname）→ cloudflared
+# （cloudflare 命名空间）→ Service gateway-site:3000 → 本 Deployment。
+# 切换时 Cloudflare 侧要先把 `faary.ai` 上的 Worker 路由/自定义域摘掉，
+# 再加 Public Hostname `faary.ai` → http://gateway-site.faary:3000；
+# 若旧 website 服务仍需要处理部分路径（例如 OAuth 回调），改用路径级 ingress
+# 规则分流，不要同时把整个域名交给两个来源。
+# 切换前先拿到 website 的对外路径清单，并核对 Secret 里 tiktokRedirectUri /
+# instagramRedirectUri 是否落在 faary.ai 上（整域切走会打断这些回调）。
+#
+# 镜像以 nonroot 运行，Dockerfile 里 PORT=3000；这里显式重复一次，作为
+# Service targetPort 的契约。3000 是非特权端口，所以可以正常 drop capabilities。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-site
+  labels:
+    app.kubernetes.io/name: gateway-site
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-site
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway-site
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: web
+    spec:
+      # 站点不访问 Kubernetes API，不挂载 SA token。
+      automountServiceAccountToken: false
+      securityContext:
+        # 镜像本身以 nonroot 构建；这里再兜一层，镜像若被换回 root 会直接起不来。
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway-site
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/gateway-site:0.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            # standalone server.js 读 PORT / HOST；两者与镜像内默认值一致，
+            # 重复声明只是为了让 Service 的 targetPort 契约显式可读。
+            - name: PORT
+              value: "3000"
+            - name: HOST
+              value: "0.0.0.0"
+            # 分享报告页从 R2 读 markdown/<key>：S3 兼容接口，凭据、区域与
+            # endpoint 都复用 agent-assets 已经注入的同一组 Secret 键，
+            # 不新增 Secret、不改桶结构。
+            - name: S3_BUCKET
+              value: faary-assets
+            # 应用侧对象前缀，与 agent-assets 的 S3_PREFIX 语义一致；空值表示不做前缀。
+            - name: S3_PREFIX
+              value: ""
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2KeyId
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2AccessKey
+            # Node 的 AWS SDK 读 AWS_REGION（Go 的 agent-assets 读 AWS_DEFAULT_REGION）。
+            # R2 固定用 `auto`。
+            - name: AWS_REGION
+              value: auto
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2Endpoint
+            # 分享页现在不需要元数据；保留 gRPC 地址与 token 是为了后续调用
+            # ReadMarkdown（Node 运行时不再有 Workers 的出站 gRPC 限制）。
+            - name: AGENT_ASSETS_SERVICE
+              value: agent-assets-headless:50050
+            - name: AGENT_ASSETS_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenAgentAssets
+          # vinext 的 standalone server 没有专门的 /healthz，用 TCP 探针确认
+          # 端口已监听，避免每 10 秒触发一次首页 SSR 渲染。
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+# gateway-site:3000 → gateway-site Pod 的 3000，供 cloudflare 命名空间里的
+# cloudflared 转发；本机排障用
+# kubectl -n faary port-forward svc/gateway-site 8080:3000。
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-site
+  labels:
+    app.kubernetes.io/name: gateway-site
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gateway-site
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      protocol: TCP
