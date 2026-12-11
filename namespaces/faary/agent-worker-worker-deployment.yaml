@@ -16,9 +16,9 @@
 #
 # facilities：注入 USE_FACILITIES=true，打开 `override:worker-instructions`（基础指令）
 # 与 `override:worker-think`（workflow 级思考深度），两者都不查 developer；worker 有
-# skills provider，所以技能正文覆盖（含 post-writing）也在这里生效。facilities 不可达时
-# 回退 THINK_LEVEL / 镜像内置内容；地址仍只在 agent-worker-activities 的
-# FACILITIES_REDIS_HOST，worker 不直连 Redis。
+# skills provider，所以技能正文覆盖（含 post-writing、tiktok-live-shopping）也在这里生效。
+# facilities 不可达时回退 THINK_LEVEL / 镜像内置内容；地址仍只在 agent-worker-activities
+# 的 FACILITIES_REDIS_HOST，worker 不直连 Redis。
 #
 # 参数与 dispatcher 完全一致（AI_*、THINK_LEVEL、USE_FACILITIES、LOG_STREAM、公共三项），区别只有
 # command 与队列；本进程同样有 agent 逻辑，收到 SIGTERM 后要收尾在跑的任务。
@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.22
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.23
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
