@@ -1,7 +1,7 @@
 # agent-worker 的 dispatcher worker：轮询 Temporal 的 `dispatcher` 任务队列，跑 `DispatcherWorkflow`、调用模型并发送回复。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
-# command 指定；同一镜像被本目录的五个业务进程共用，各自 command 不同。
+# command 指定；同一镜像被本目录的六个业务进程共用，各自 command 不同。
 #
 # 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
 # init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
@@ -19,10 +19,16 @@
 # guest onboarding handoff：游客注册/绑定成功后，guest workflow 会写一条
 # target=dispatcher 的 trigger_message（event_type: guest.onboarding_handoff）并以
 # signal-with-start 唤醒本进程；dispatcher 指令要求先读 trigger 再回复，因此 guest
-# 与 dispatcher 必须同版本（五份清单同一镜像，一起升）。
+# 与 dispatcher 必须同版本（所有 agent-worker Deployment 同一镜像，一起升）。
 #
 # 思考深度：本进程注入 THINK_LEVEL 作为 worker 默认值，facilities 的
 # override:dispatcher-think 优先于它；映射与取值见下面环境变量的注释。
+#
+# crontab 定时任务：CrontabContext 注册 crontab__* 工具，通过 activities 读写 `crontab`
+# 表并管理 Temporal Schedule；每次触发由 `crontab_dispatcher` 队列上的
+# `CrontabDispatcherWorkflow` 转为 `target=dispatcher` 的 trigger_message 再唤醒本进程。
+# 需要 migration 的 `crontab` 表与 `trigger_message.conversation_id`，以及运行
+# `agent-worker-crontab-dispatcher` Deployment。
 #
 # 账号连接平台：temporal__connect_account / temporal__list_account_connection 的平台
 # 白名单含 tiktok_shop（与 tiktok 是两条独立授权，只给 TikTok Shop 联盟数据）；
@@ -76,7 +82,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.24
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.25
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -87,12 +93,12 @@ spec:
               value: temporal-frontend:7233
             - name: S3_BUCKET
               value: agent-backup-783037964060-us-east-1-an
-            # 日志级别固定为 INFO，五个进程一致；只注入主容器，init 迁移容器
-            # （golang-migrate）不读这个变量。要改级别就改这五处。
+            # 日志级别固定为 INFO，六个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这六处。
             - name: LOG_LEVEL
               value: INFO
             # Firehose 投递流名：结构化日志（put_log / put_log_batch）写进这个流。
-            # 四个 worker 进程（dispatcher / activities / worker / guest）都注入；
+            # 五个 worker 进程（dispatcher / activities / worker / guest / crontab-dispatcher）都注入；
             # bridge 不写 Firehose，没有这个变量。写入权限走 SA `agent-worker`
             # 的 Pod Identity，IAM 角色需要 firehose:PutRecord / PutRecordBatch。
             - name: LOG_STREAM

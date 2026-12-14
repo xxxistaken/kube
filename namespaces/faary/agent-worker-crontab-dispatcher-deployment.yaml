@@ -1,0 +1,74 @@
+# agent-worker 的 crontab-dispatcher worker：轮询 Temporal 的 `crontab_dispatcher`
+# 任务队列，跑 `CrontabDispatcherWorkflow`：Temporal Schedule 每次触发时按 job_id
+# 读取 crontab 行，写一条带 conversation_id 的 trigger_message，再 signal-with-start
+# 唤醒 `dispatch-{uid}`。它不调用模型，DB / trigger / signal 都经 activities 队列执行。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的六个业务进程共用，各自 command 不同。
+#
+# 本进程不直接访问数据库（DB activity 都注册在 activities 上），所以没有迁移用的
+# init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用；
+# 依赖 migration 的 `crontab` 表与 `trigger_message.conversation_id`。
+#
+# 前提：ServiceAccount `agent-worker` 与它背后的 EKS Pod Identity 由人在集群侧维护
+# （Firehose 写入权限）；本进程不引用 Secret `secrets`，也不读写 S3。
+#
+# 参数：只接收 TEMPORAL_SERVICE、LOG_STREAM 与公共 LOG_LEVEL，不需要 S3_BUCKET /
+# DB / AI_* / USE_FACILITIES。没有本 Deployment 时，schedule 到点触发的 workflow
+# 会在 `crontab_dispatcher` 队列里排队。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker-crontab-dispatcher
+  labels:
+    app.kubernetes.io/name: agent-worker-crontab-dispatcher
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: crontab-dispatcher
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-worker-crontab-dispatcher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-worker-crontab-dispatcher
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: crontab-dispatcher
+    spec:
+      serviceAccountName: agent-worker
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: crontab-dispatcher
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.25
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - crontab-dispatcher
+          env:
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            # 日志级别固定为 INFO，六个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这六处。
+            - name: LOG_LEVEL
+              value: INFO
+            # Firehose 投递流名：结构化日志（put_log / put_log_batch）写进这个流。
+            # 五个 worker 进程（dispatcher / activities / worker / guest / crontab-dispatcher）都注入；
+            # bridge 不写 Firehose，没有这个变量。写入权限走 SA `agent-worker`
+            # 的 Pod Identity，IAM 角色需要 firehose:PutRecord / PutRecordBatch。
+            - name: LOG_STREAM
+              value: AgentLogs
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

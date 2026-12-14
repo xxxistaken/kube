@@ -1,17 +1,20 @@
 # agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask / tools / facilities / account / agent assets 九组 activity。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
-# command 指定；同一镜像被本目录的五个业务进程共用，各自 command 不同。
+# command 指定；同一镜像被本目录的六个业务进程共用，各自 command 不同。
 #
 # 启动前由 init 容器跑一次数据库迁移：agent-worker-migration 是 golang-migrate
 # v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），这里补 `-database <uri>`
 # 与子命令 `up`。只有本进程直接访问数据库，因此迁移 init 只挂在这里；扩到多副本
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
-# 迁移保证的 schema：`trigger_message`（OAuth 完成事件唤醒 agent 用）、登录用户
-# dispatch history 的 `(uid, message_id) where uid > 0` 唯一索引（要求库里无重复，
-# 应用前先只读核对），以及 `agent_sub_task_type` 与 `trigger_target` 的 `worker`
-# 枚举值（`00006_worker_sub_task`，worker 的 trigger 查询依赖它）。
+# 迁移保证的 schema：`trigger_message`（OAuth 完成事件唤醒 agent 用，含定时任务
+# 回复路由所需的 `conversation_id`）、登录用户 dispatch history 的
+# `(uid, message_id) where uid > 0` 唯一索引（要求库里无重复，应用前先只读核对）、
+# `agent_sub_task_type` 与 `trigger_target` 的 `worker` 枚举值
+# （`00006_worker_sub_task`，worker 的 trigger 查询依赖它），以及 `crontab` 表
+# （`00007_crontab`，用户定时任务；dispatcher 的 crontab 工具与 crontab-dispatcher
+# 的触发 workflow 依赖它）。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
@@ -52,7 +55,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.4
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.5
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -77,7 +80,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.24
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.25
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -88,12 +91,12 @@ spec:
               value: temporal-frontend:7233
             - name: S3_BUCKET
               value: agent-backup-783037964060-us-east-1-an
-            # 日志级别固定为 INFO，五个进程一致；只注入主容器，init 迁移容器
-            # （golang-migrate）不读这个变量。要改级别就改这五处。
+            # 日志级别固定为 INFO，六个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这六处。
             - name: LOG_LEVEL
               value: INFO
             # Firehose 投递流名：结构化日志（put_log / put_log_batch）写进这个流。
-            # 四个 worker 进程（dispatcher / activities / worker / guest）都注入；
+            # 五个 worker 进程（dispatcher / activities / worker / guest / crontab-dispatcher）都注入；
             # bridge 不写 Firehose，没有这个变量。写入权限走 SA `agent-worker`
             # 的 Pod Identity，IAM 角色需要 firehose:PutRecord / PutRecordBatch。
             - name: LOG_STREAM
