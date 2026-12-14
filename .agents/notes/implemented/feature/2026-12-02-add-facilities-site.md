@@ -35,6 +35,8 @@ Status: implemented
 
 **0.0.11 的应用侧变化**：白名单新增 `tiktok-live-shopping`（美区 TikTok Shop 直播带货）技能的一对覆盖键 `override:skill-tiktok-live-shopping-description` / `override:skill-tiktok-live-shopping-instructions`，总数 25 → 27 个、技能从 9 组到 10 组；`description` 用 `short-chunk`、`instructions` 用 `article`，两键都未登记 zod schema，按任意文本放行；两项排在 `post-writing` 技能键之后，列表顺序只影响界面展示。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变。读取方是 `faary` 的 `agent-worker` 0.0.23 新增的同名内置技能（应用仓库 note `2026-12-11-tiktok-live-shopping-skill.md`，不在本仓库）：dispatcher 与 worker 的 skills provider 里各有一份，`USE_FACILITIES=true` 时这两个键生效；guest 没有 skills provider，不受影响。两个镜像同批交付，站点先应用也不会出错（worker 升级前只是没人读这两个键）。
 
+**0.0.12 的应用侧变化**：白名单新增 `override:crontab-instructions`（定时任务相关的 instructions 覆盖），总数 27 → 28；`size_type` 为 `article`、未登记 zod schema，按任意文本放行，追加在 `override:skill-tiktok-live-shopping-instructions` 之后。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变；同 tag 另含 `1f213e0` 与 `9364ce3` 两个只改文档 / `.agents` 技能资料的提交，无运行时变化。读取方是 `xxx.agent` 的 `CrontabContext`（`FacilitiesKey.crontab_instruction_override`，worker 0.0.25 起已有该键，见 [0.0.25 note](2026-12-14-upgrade-faary-agent-worker-0.0.25-and-crontab-dispatcher.md)），`USE_FACILITIES=true` 时逐轮读取；站点升级前只能用 `redis-cli` 改它。
+
 **Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
 
 **入口**：集群侧只负责让 cloudflared 能访问 `site:3000`。Cloudflare 侧（Zero Trust → Networks → Tunnels → 同一个 tunnel 的 Public Hostname）需要人手工加一条 `HTTP http://site.facilities.svc.cluster.local:3000` 并配置 Cloudflare Access；tunnel 是 remotely-managed 的，路由不在本仓库。站点自身没有登录，又能改写 Valkey，因此在 Access 配好之前不要把它接到公网 hostname 上。
@@ -57,12 +59,12 @@ Status: implemented
 
 - `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
 - 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
-- 站点能改写白名单里的 27 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、10 组 skill 覆盖、developer list），Valkey 的持久化由 StatefulSet 的 AOF + PVC 负责（2026-12-10 起，见 [stateful note](2026-12-10-add-facilities-stateful-valkey.md)）：Pod 重建后站点编辑的键仍在；删除 StatefulSet 不删 PVC。
+- 站点能改写白名单里的 28 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、crontab instructions、10 组 skill 覆盖、developer list），Valkey 的持久化由 StatefulSet 的 AOF + PVC 负责（2026-12-10 起，见 [stateful note](2026-12-10-add-facilities-stateful-valkey.md)）：Pod 重建后站点编辑的键仍在；删除 StatefulSet 不删 PVC。
 - 2026-12-07 起 `faary` 的 worker 0.0.17 让 content override 键（dispatcher / guest 指令、10 组 skill 覆盖）对**所有**会话生效、不再要求 `config:developer-list`（见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）：在站点上保存这些键等于改线上 prompt，影响包括匿名游客在内的全部会话；`config:developer-list` 现在只决定是否追加 Temporal run 链接。
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
 - `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
-- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键）、2026-12-11 升到 `0.0.11`（新增 `tiktok-live-shopping` 技能覆盖，白名单 27 个键、10 组技能），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
+- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键）、2026-12-11 升到 `0.0.11`（新增 `tiktok-live-shopping` 技能覆盖，白名单 27 个键、10 组技能）、2026-12-14 升到 `0.0.12`（新增 `override:crontab-instructions`，白名单 28 个键），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
 - 后续模块（监控、发布、日志）应扩展现有 `site` Deployment/Service，而不是再建一个同名站点；新模块若需要新的后端地址，继续加环境变量。
 
 ## Verification
@@ -99,3 +101,4 @@ Status: implemented
 - 同批的 `tiktok-live-shopping` 技能与 worker 0.0.23：[0.0.23 note](2026-12-11-upgrade-faary-agent-worker-0.0.23-and-site-0.0.11.md)
 - content override 键对所有会话生效：[global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)
 - NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。
+- 同批 worker 0.0.31 与 site 0.0.12 升级：[0.0.31 note](2026-12-14-upgrade-faary-agent-worker-0.0.31-and-site-0.0.12.md)。

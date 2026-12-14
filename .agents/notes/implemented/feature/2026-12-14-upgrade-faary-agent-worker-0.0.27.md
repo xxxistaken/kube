@@ -7,7 +7,7 @@ Status: implemented
 上游 `xxx.agent` 的 `worker-0.0.27`（提交 `4091ded`，前置构建优化 `2019fed`）扩展了用户定时任务（crontab）能力：
 
 - `interval` / `calendar` 两类 schedule 新增可选的 `start_at` / `end_at` 绝对时间窗口（必须带时区偏移的 ISO 8601，`end_at > start_at`），模型需要能用时间窗口限定任务生效区间；
-- 支持一次性任务：可以用精确到 `year` / `month` / `day_of_month` / `hour` / `minute` / `second` 的日历 schedule，或用短 interval 加围绕目标时刻的 `start_at` / `end_at` 窗口表达；
+- 支持一次性任务：用精确到 `year` / `month` / `day_of_month` / `hour` / `minute` / `second` 的日历 schedule 表达；`start_at` / `end_at` 时间窗口只用于周期性任务，0.0.31 起明确禁止用短 interval 加窗口表达一次性任务（见 [0.0.31 note](2026-12-14-upgrade-faary-agent-worker-0.0.31-and-site-0.0.12.md)）；
 - 一次性任务触发完后，`CrontabDispatcherWorkflow` 检查 Temporal Schedule 是否还有下一次动作：没有就通过新的 `finish_crontab_job` database activity 条件把 `crontab.schedule_id` 置空，并删除已经耗尽的 Temporal schedule，使其从有效任务列表中自动消失；
 - 工具描述与 `crontab_instructions.md` 同步补充上述一次性任务与时间窗口的用法。
 
@@ -27,7 +27,7 @@ Status: implemented
 - `2019fed` 优化 `worker.dockerfile` 的构建阶段，让依赖安装层可复用缓存；只影响镜像构建，不改变运行时内容或行为；
 - `4091ded` 增加一次性 crontab 任务与 schedule 时间窗口：
   - `activity_models.py` 的 `ScheduleTypeInterval` / `ScheduleTypeCalendar` 新增可选 `start_at` / `end_at`（`AwareDatetime`，模型层校验 `end_at > start_at`），`temporal_activities.py` 把它们映射到 Temporal `ScheduleSpec.start_at` / `end_at`；
-  - `crontab.py` 工具描述与 `crontab_instructions.md` 增加一次性任务写法：精确日历字段，或短 interval（`every_seconds` 至少 60）+ 目标前后半个 interval 的 `start_at` / `end_at` 窗口；说明 interval 触发点基于 epoch 固定边界，不能不带靠近目标的窗口就用于一次性任务；
+  - `crontab.py` 工具描述与 `crontab_instructions.md` 增加一次性任务写法（0.0.27 当时允许精确日历字段或短 interval + 目标前后半个 interval 的 `start_at` / `end_at` 窗口；0.0.31 起改为一次性任务一律用 calendar schedule，见 [0.0.31 note](2026-12-14-upgrade-faary-agent-worker-0.0.31-and-site-0.0.12.md)）；
   - 新增 `ActivityScheduleHasNextAction`（`schedule_has_next_action`，Temporal `describe` 读取 `info.next_action_times`，schedule 已不存在按无后续处理）与 `ActivityFinishCrontabJob`（`finish_crontab_job`，按 `id + uid + schedule_id` 条件把 `schedule_id` 置空，返回是否更新行）；
   - `CrontabDispatcherWorkflow` 在写 `trigger_message` 并 signal-with-start 唤醒 `dispatch-{uid}` 之后，调用 `schedule_has_next_action`；若没有未来动作，先调用 `finish_crontab_job`，再调用 `cancel_schedule` 删除耗尽的 Temporal schedule（重试最多 3 次，删除失败只记日志、不影响已送达的 trigger）。该检查与清理对所有 schedule（包括周期性任务）都会执行，只是周期性任务通常仍有下一次动作而直接返回。
 
