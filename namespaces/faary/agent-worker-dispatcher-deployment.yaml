@@ -31,8 +31,10 @@
 # `agent-worker-crontab-dispatcher` Deployment。
 #
 # 账号连接平台：temporal__connect_account / temporal__list_account_connection 的平台
-# 白名单含 tiktok_shop（与 tiktok 是两条独立授权，只给 TikTok Shop 联盟数据）；
-# 工具层只做白名单校验，该平台能否真的授权取决于 tools 是否已配置 TIKTOK_SHOP_*。
+# 白名单含 tiktok / instagram / gmail / tiktok_shop / tiktok_business；tiktok_shop 与
+# tiktok_business 分别是独立授权（TikTok Shop 联盟数据 / TikTok 商业账号数据），
+# 工具层只做白名单校验，能否真的授权取决于 tools 是否已配置对应平台的 OAuth 与工具。
+# 出站消息的 Feishu 渠道支持 text / image / document，无客户窗口限制、不支持 template。
 #
 # run 链接：config:developer-list 命中的会话才追加。workflow 的最终回复在正文末尾补
 # 链接；模型用 temporal__send_message 发消息时以 `Trace: <链接> here` 形式追加，媒体
@@ -82,7 +84,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.25
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.26
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
