@@ -121,7 +121,7 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 | `smtpPassword` | SMTP 发信密码/授权码 | 是 | `tools` / `account` → `SMTP_PASSWORD` |
 | `resendApiKeyAccount` | Resend 邮件服务 API key（`account` 专用） | 是 | 仅 `account` → `RESEND_API_KEY` |
 | `resendApiKeyTools` | Resend 邮件服务 API key（`tools` 专用） | 是 | 仅 `tools` → `RESEND_API_KEY` |
-| `r2SecretAccessKey` | Cloudflare R2 对象存储的 Secret Access Key，与 `R2_ACCESS_KEY_ID` 成对 | 是 | 仅 `tools` → `R2_SECRET_ACCESS_KEY` |
+| `r2SecretAccessKey` | Cloudflare R2 对象存储的 Secret Access Key（原 `tools` 的 `faary` 桶凭据） | 是 | 无（2026-12-14 已从 `tools` 移除，改用 `agentAssetsR2*`） |
 | `tiktokShopAppSecret` | TikTok Shop 开放平台的 App Secret，与 `TIKTOK_SHOP_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_APP_SECRET` |
 | `tiktokBusinessClientSecret` | TikTok Business 开放平台的 Client Secret，与 `TIKTOK_BUSINESS_CLIENT_ID` 成对 | 是 | 仅 `tools` → `TIKTOK_BUSINESS_CLIENT_SECRET` |
 | `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | `agent-assets` / `gateway-site` / `tools`（同一套凭据）→ `AWS_ACCESS_KEY_ID` |

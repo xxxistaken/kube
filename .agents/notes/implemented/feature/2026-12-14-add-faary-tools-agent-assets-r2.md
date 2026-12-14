@@ -25,7 +25,7 @@ Status: implemented
 ## Impact
 
 - 轮换 `agentAssetsR2*` 时，需同时重启 `agent-assets`、`gateway-site` 与 `tools`。
-- 原有 `R2_*`（`faary` 桶）配置保持不变。
+- 原有 `R2_*`（`faary` 桶）配置已于 2026-12-14 从 `tools.yaml` 移除，`faary/secrets` 中的 `r2SecretAccessKey` 不再被清单消费（集群侧可按需清理）。
 
 ## Verification
 
