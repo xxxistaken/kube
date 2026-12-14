@@ -27,7 +27,7 @@ Status: implemented
 
 ### 新 Deployment：`agent-worker-crontab-dispatcher`
 
-- **入口与队列**：`command: crontab-dispatcher`，消费 `crontab_dispatcher` 任务队列，注册 `CrontabDispatcherWorkflow` 与 misc activities；workflow 用 `args=[job_id]` 启动，读取 `crontab` 行后写一条 `target=dispatcher`、带 `conversation_id` 的 `trigger_message`，再 signal-with-start 唤醒 `dispatch-{uid}`。DB / trigger / signal 都是 activities 队列上的远端 activity，本进程不直连数据库。
+- **入口与队列**：`command: crontab-dispatcher`，消费 `crontab_dispatcher` 任务队列，注册 `CrontabDispatcherWorkflow` 与 misc activities；workflow 用 `args=[job_id]` 启动，读取 `crontab` 行后写一条 `target=dispatcher`、带 `conversation_id` 的 `trigger_message`，再 signal-with-start 唤醒 `dispatch-{uid}`（0.0.32 起先检查 schedule 是否还有未来动作，并把 `is_last` 标记写进 trigger 正文，见 [0.0.32 note](2026-12-14-upgrade-faary-agent-worker-0.0.32.md)）。DB / trigger / signal 都是 activities 队列上的远端 activity，本进程不直连数据库。
 - **环境变量只保留必要项**：`TEMPORAL_SERVICE=temporal-frontend:7233`、`LOG_LEVEL=INFO`、`LOG_STREAM=AgentLogs`。CLI 的 `--temporal-service` / `--log-stream` 都是 `required=True`（缺 `LOG_STREAM` 启动即退出）；不注入 `S3_BUCKET`、`AI_*`、`THINK_LEVEL`、`USE_FACILITIES`、`DB_*` 或任何 gRPC 地址，也不引用 Secret `secrets`。
 - **身份与安全上下文**：`serviceAccountName: agent-worker`（Firehose 写入走其 EKS Pod Identity）、`securityContext.seccompProfile: RuntimeDefault`、容器 `allowPrivilegeEscalation: false` 且 drop ALL capabilities，与其它 agent-worker 一致。
 - **没有 init 容器**：不直接访问数据库，schema 由 `agent-worker-activities` 的 init 容器保证；依赖 `crontab` 表与 `trigger_message.conversation_id`。
@@ -72,6 +72,7 @@ Status: implemented
 
 - [agent-worker 初装与部署约定](2026-11-30-add-faary-agent-worker-deployments.md)
 - [agent-worker 0.0.24 升级](2026-12-11-upgrade-faary-agent-worker-0.0.24.md)
+- [agent-worker 0.0.32 升级（trigger 的 `is_last` 标记）](2026-12-14-upgrade-faary-agent-worker-0.0.32.md)
 - 上游源码仓库 `.agents/notes/implemented/feature/2026-12-14-crontab-scheduled-tasks.md`
 - 上游源码仓库 `.agents/notes/implemented/feature/2026-12-14-memory-card-account-profile.md`
 - 上游源码仓库 `.agents/notes/implemented/architecture/2026-12-14-context-helpers-and-activity-models.md`

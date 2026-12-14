@@ -29,12 +29,12 @@ Status: implemented
   - `activity_models.py` 的 `ScheduleTypeInterval` / `ScheduleTypeCalendar` 新增可选 `start_at` / `end_at`（`AwareDatetime`，模型层校验 `end_at > start_at`），`temporal_activities.py` 把它们映射到 Temporal `ScheduleSpec.start_at` / `end_at`；
   - `crontab.py` 工具描述与 `crontab_instructions.md` 增加一次性任务写法（0.0.27 当时允许精确日历字段或短 interval + 目标前后半个 interval 的 `start_at` / `end_at` 窗口；0.0.31 起改为一次性任务一律用 calendar schedule，见 [0.0.31 note](2026-12-14-upgrade-faary-agent-worker-0.0.31-and-site-0.0.12.md)）；
   - 新增 `ActivityScheduleHasNextAction`（`schedule_has_next_action`，Temporal `describe` 读取 `info.next_action_times`，schedule 已不存在按无后续处理）与 `ActivityFinishCrontabJob`（`finish_crontab_job`，按 `id + uid + schedule_id` 条件把 `schedule_id` 置空，返回是否更新行）；
-  - `CrontabDispatcherWorkflow` 在写 `trigger_message` 并 signal-with-start 唤醒 `dispatch-{uid}` 之后，调用 `schedule_has_next_action`；若没有未来动作，先调用 `finish_crontab_job`，再调用 `cancel_schedule` 删除耗尽的 Temporal schedule（重试最多 3 次，删除失败只记日志、不影响已送达的 trigger）。该检查与清理对所有 schedule（包括周期性任务）都会执行，只是周期性任务通常仍有下一次动作而直接返回。
+  - `CrontabDispatcherWorkflow` 在写 `trigger_message` 并 signal-with-start 唤醒 `dispatch-{uid}` 之后，调用 `schedule_has_next_action`；若没有未来动作，先调用 `finish_crontab_job`，再调用 `cancel_schedule` 删除耗尽的 Temporal schedule（重试最多 3 次，删除失败只记日志、不影响已送达的 trigger）。该检查与清理对所有 schedule（包括周期性任务）都会执行，只是周期性任务通常仍有下一次动作而直接返回。（0.0.32 起该检查移到写 `trigger_message` 之前，并把结果作为 `is_last` 标记写进 trigger 正文，见 [0.0.32 note](2026-12-14-upgrade-faary-agent-worker-0.0.32.md)。）
 
 ### 发布注意
 
 - **无 migration 变更，也无需先升 migration**：migration 仍为 `0.0.5`；`finish_crontab_job` 只更新既有 `crontab.schedule_id`。
-- **workflow 命令序列**：dispatcher / guest / worker / bridge 的既有命令序列不变；新增的 `schedule_has_next_action` / `finish_crontab_job` / `cancel_schedule` 只追加在 `CrontabDispatcherWorkflow` 原有「写 trigger → 唤醒 dispatcher」命令之后。在途 workflow 无需 drain / terminate；滚动窗口内若旧 activities worker 尚未认识新 activity，Temporal 会重试直到新 activities Ready（期间 crontab 触发 workflow 会等待）。
+- **workflow 命令序列**：dispatcher / guest / worker / bridge 的既有命令序列不变；新增的 `schedule_has_next_action` / `finish_crontab_job` / `cancel_schedule` 只追加在 `CrontabDispatcherWorkflow` 原有「写 trigger → 唤醒 dispatcher」命令之后（0.0.32 起 `schedule_has_next_action` 移到写 trigger 之前，见 [0.0.32 note](2026-12-14-upgrade-faary-agent-worker-0.0.32.md)）。在途 workflow 无需 drain / terminate；滚动窗口内若旧 activities worker 尚未认识新 activity，Temporal 会重试直到新 activities Ready（期间 crontab 触发 workflow 会等待）。
 - **指令与工具描述生效时机**：`crontab_instructions.md` 与工具描述在 workflow 启动时构建一次，已有 dispatcher 会话要等下次 continue-as-new 或新建会话才看到一次性任务与时间窗口的说明；一次性任务的收尾逻辑在 crontab-dispatcher worker 侧立即生效。
 - **不自动 apply**：`faary` 是线上单元，本次只改清单与文档；由人确认后执行 `./namespaces/faary/apply.sh`（或先 `kubectl diff -k namespaces/faary -n faary`）。
 - **文档同步**：`IMAGE_TAG_HISTORY.md` 的当前版本行与更新历史、`README.md` 与 `PROJECT_STRUCTURE.md` 的 crontab 描述已在本变更中同步。

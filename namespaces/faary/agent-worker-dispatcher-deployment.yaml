@@ -27,8 +27,9 @@
 # crontab 定时任务：CrontabContext 注册 crontab__* 工具，通过 activities 读写 `crontab`
 # 表并管理 Temporal Schedule（支持周期性任务与一次性任务，schedule 可用 start_at / end_at
 # 限定时间窗口）；每次触发由 `crontab_dispatcher` 队列上的
-# `CrontabDispatcherWorkflow` 转为 `target=dispatcher` 的 trigger_message 再唤醒本进程；
-# 一次性任务触发后由该 workflow 收尾（schedule_id 置空并删除 Temporal schedule）。
+# `CrontabDispatcherWorkflow` 转为 `target=dispatcher` 的 trigger_message（先检查 schedule
+# 是否还有未来动作，把 `is_last` 写进 trigger 正文）再唤醒本进程；没有未来动作时由该
+# workflow 收尾（schedule_id 置空并删除 Temporal schedule）。
 # 需要 migration 的 `crontab` 表与 `trigger_message.conversation_id`，以及运行
 # `agent-worker-crontab-dispatcher` Deployment。
 #
@@ -86,7 +87,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.31
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.32
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
