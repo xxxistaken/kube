@@ -73,6 +73,15 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryShortlink
+            # OAuth state 签名密钥（与 tools 共用同一 Secret 键）
+            - name: OAUTH_STATE_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: oauthStateSigningSecret
+            # 非生产环境 OAuth 回调转发目标（env=origin 列表）
+            - name: OAUTH_ENV_CALLBACK_ORIGINS
+              value: "staging=https://faary.speakkey.online"
           readinessProbe:
             httpGet:
               path: /healthz
