@@ -1,7 +1,9 @@
 # agent-worker 的 crontab-dispatcher worker：轮询 Temporal 的 `crontab_dispatcher`
 # 任务队列，跑 `CrontabDispatcherWorkflow`：Temporal Schedule 每次触发时按 job_id
 # 读取 crontab 行，写一条带 conversation_id 的 trigger_message，再 signal-with-start
-# 唤醒 `dispatch-{uid}`。它不调用模型，DB / trigger / signal 都经 activities 队列执行。
+# 唤醒 `dispatch-{uid}`；随后检查 schedule 是否还有未来动作，没有（一次性任务触发完）
+# 就把该任务标记失效并删除已耗尽的 Temporal schedule。它不调用模型，DB / trigger /
+# signal / schedule 检查都经 activities 队列执行。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
 # command 指定；同一镜像被本目录的六个业务进程共用，各自 command 不同。
@@ -43,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: crontab-dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.26
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.27
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
