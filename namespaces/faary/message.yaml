@@ -38,7 +38,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.12
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.13
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -63,7 +63,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.12
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.13
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -150,6 +150,24 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: whatsAppVerifyToken
+            # 飞书渠道
+            - name: FEISHU_APP_ID
+              value: "cli_ab9576884e799d03"
+            - name: FEISHU_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: feishuAppSecret
+            - name: FEISHU_VERIFICATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: feishuVerificationToken
+            - name: FEISHU_ENCRYPT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: feishuEncryptKey
           readinessProbe:
             httpGet:
               path: /readyz
