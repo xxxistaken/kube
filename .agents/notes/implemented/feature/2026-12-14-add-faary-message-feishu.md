@@ -12,7 +12,7 @@ Status: implemented
    - `feishuAppSecret` → `FEISHU_APP_SECRET`
    - `feishuVerificationToken` → `FEISHU_VERIFICATION_TOKEN`
    - `feishuEncryptKey` → `FEISHU_ENCRYPT_KEY`
-2. 在 [message.yaml](../../../../namespaces/faary/message.yaml) 主容器中新增明文 `FEISHU_APP_ID=cli_ab9576884e799d03`，并通过 `secretKeyRef` 注入上述三个环境变量。
+2. 在 [message.yaml](../../../../namespaces/faary/message.yaml) 主容器中新增明文 `FEISHU_ENABLED=true`、`FEISHU_APP_ID=cli_ab9576884e799d03`，并通过 `secretKeyRef` 注入上述三个环境变量。
 3. 同步更新 [SECRETS.md](../../../../SECRETS.md)（`faary/secrets` 登记键数 45 → 48，第三方集成组 27 → 30）与 [PROJECT_STRUCTURE.md](../../../../PROJECT_STRUCTURE.md)。
 
 ## Alternatives considered

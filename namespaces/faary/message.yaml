@@ -151,6 +151,8 @@ spec:
                   name: secrets
                   key: whatsAppVerifyToken
             # 飞书渠道
+            - name: FEISHU_ENABLED
+              value: "true"
             - name: FEISHU_APP_ID
               value: "cli_ab9576884e799d03"
             - name: FEISHU_APP_SECRET
