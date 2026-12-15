@@ -37,6 +37,8 @@ Status: implemented
 
 **0.0.12 的应用侧变化**：白名单新增 `override:crontab-instructions`（定时任务相关的 instructions 覆盖），总数 27 → 28；`size_type` 为 `article`、未登记 zod schema，按任意文本放行，追加在 `override:skill-tiktok-live-shopping-instructions` 之后。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变；同 tag 另含 `1f213e0` 与 `9364ce3` 两个只改文档 / `.agents` 技能资料的提交，无运行时变化。读取方是 `xxx.agent` 的 `CrontabContext`（`FacilitiesKey.crontab_instruction_override`，worker 0.0.25 起已有该键，见 [0.0.25 note](2026-12-14-upgrade-faary-agent-worker-0.0.25-and-crontab-dispatcher.md)），`USE_FACILITIES=true` 时逐轮读取；站点升级前只能用 `redis-cli` 改它。
 
+**0.0.13 的应用侧变化**：首页功能模块区新增一张「Grafana 监控」卡片，在新标签页打开 `https://eks-board.faary.ai`（原生 `<a>`，带 `target="_blank"` 与 `rel="noopener noreferrer"`），与 Redis 配置卡片并列；首页仍是纯静态页面，不依赖登录态或后端数据，可编辑键白名单（28 个）与校验逻辑不变。同样只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变；同 tag 另含更新两份 note 与 `PROJECT_STRUCTURE.md` 的文档提交，无其他运行时变更。该链接硬编码在应用首页；目标域名 `eks-board.faary.ai` 的 Cloudflare 路由不在本仓库，EKS 上的监控栈也尚未安装（见 [kube-prometheus-stack note](2026-12-15-add-facilities-kube-prometheus-stack.md)），卡片是否可达取决于后续的人工配置与安装。
+
 **Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
 
 **入口**：集群侧只负责让 cloudflared 能访问 `site:3000`。Cloudflare 侧（Zero Trust → Networks → Tunnels → 同一个 tunnel 的 Public Hostname）需要人手工加一条 `HTTP http://site.facilities.svc.cluster.local:3000` 并配置 Cloudflare Access；tunnel 是 remotely-managed 的，路由不在本仓库。站点自身没有登录，又能改写 Valkey，因此在 Access 配好之前不要把它接到公网 hostname 上。
@@ -64,7 +66,7 @@ Status: implemented
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
 - `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
-- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键）、2026-12-11 升到 `0.0.11`（新增 `tiktok-live-shopping` 技能覆盖，白名单 27 个键、10 组技能）、2026-12-14 升到 `0.0.12`（新增 `override:crontab-instructions`，白名单 28 个键），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
+- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键）、2026-12-11 升到 `0.0.11`（新增 `tiktok-live-shopping` 技能覆盖，白名单 27 个键、10 组技能）、2026-12-14 升到 `0.0.12`（新增 `override:crontab-instructions`，白名单 28 个键）、2026-12-15 升到 `0.0.13`（首页新增指向 `https://eks-board.faary.ai` 的 Grafana 监控入口卡片，白名单与校验逻辑不变），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
 - 后续模块（监控、发布、日志）应扩展现有 `site` Deployment/Service，而不是再建一个同名站点；新模块若需要新的后端地址，继续加环境变量。
 
 ## Verification
@@ -90,6 +92,8 @@ Status: implemented
 
 2026-12-11 把 tag 从 `0.0.10` 换到 `0.0.11` 后做只读校验：`kubectl kustomize namespaces/faary` 与 `kubectl kustomize namespaces/facilities` 渲染通过，`facilities` 渲染出的三个镜像里 `site` 为 `facilities/site:0.0.11`；`kubectl apply --dry-run=client` / `--validate=false` 与 `kubectl apply --dry-run=server`、`kubectl diff -k` 都没跑成——本机 orbstack 集群（`k8s.orb.local:26443`）不可达，discovery 阶段超时后报 `unable to recognize "namespaces/faary": Get "https://k8s.orb.local:26443/api?timeout=32s": EOF`，与上一版相同。未创建或修改任何集群对象，也没有执行真实 apply。
 
+2026-12-15 把 tag 从 `0.0.12` 换到 `0.0.13` 后做只读校验：`kubectl kustomize namespaces/facilities` 渲染通过且 `site` 镜像为 `facilities/site:0.0.13`，`git diff --check` 通过；未对集群执行 apply 或 diff，也没有创建或修改任何集群对象。
+
 ## Related
 
 - 镜像 tag：[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)
@@ -102,3 +106,4 @@ Status: implemented
 - content override 键对所有会话生效：[global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)
 - NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。
 - 同批 worker 0.0.31 与 site 0.0.12 升级：[0.0.31 note](2026-12-14-upgrade-faary-agent-worker-0.0.31-and-site-0.0.12.md)。
+ - site 0.0.13 首页 Grafana 入口指向的监控栈：[kube-prometheus-stack note](2026-12-15-add-facilities-kube-prometheus-stack.md)。
