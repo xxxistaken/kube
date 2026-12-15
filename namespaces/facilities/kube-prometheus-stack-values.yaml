@@ -31,12 +31,13 @@
 #     -f namespaces/facilities/kube-prometheus-stack-values.yaml \
 #     -f namespaces/facilities/kube-prometheus-stack-values.orbstack.yaml
 #
-# Grafana 没有配置 adminPassword 或 existingSecret：首次 install 时 chart 随机生成
-# admin 密码并写进同命名空间 Secret `kube-prometheus-stack-grafana`，后续 upgrade
-# 通过 lookup 复用该 Secret。不要把密码明文写进本文件；需要接管时改
-# grafana.admin.existingSecret。读取密码：
-#   kubectl -n facilities get secret kube-prometheus-stack-grafana \
-#     -o jsonpath='{.data.admin-password}' | base64 -d
+# Grafana 的登录鉴权交给 Cloudflare Access（见下面 grafana.env）：Grafana 本身
+# 开启匿名管理员访问并关闭登录表单，不再需要用户记住 Grafana 密码。
+# 保留 Basic Auth（默认开启）是给 Grafana 自带的 dashboard / datasource sidecar
+# 调 reload API 用的：它用 chart 生成的 admin Secret `kube-prometheus-stack-grafana`
+# 做 basic auth，关掉会让配置热更新失败；页面上不会出现登录框。
+# 注意：Grafana Service 仍是 ClusterIP、没有 Ingress；不要在 Cloudflare Tunnel /
+# Access 之外再暴露它，否则等于把匿名管理员直接开放出去。
 
 # 安装 kube-prometheus-stack 自带的 CRD（Prometheus / ServiceMonitor / Alertmanager 等）。
 # CRD 由 Helm install 创建，不进入 facilities 的 kustomize 清单。
@@ -106,7 +107,13 @@ prometheus:
               storage: 10Gi
 
 grafana:
-  # 不配置 adminPassword / existingSecret：密码由 chart 随机生成到 Secret，见文件头。
+  # 用户侧鉴权交给 Cloudflare Access：Grafana 匿名访问固定为 Admin，关闭登录表单。
+  # 只读场景可把 GF_AUTH_ANONYMOUS_ORG_ROLE 改成 Viewer。Basic Auth 保持默认开启，
+  # 仅供 chart sidecar 用 admin Secret 调 reload API。
+  env:
+    GF_AUTH_ANONYMOUS_ENABLED: "true"
+    GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    GF_AUTH_DISABLE_LOGIN_FORM: "true"
   resources:
     requests:
       cpu: 100m
