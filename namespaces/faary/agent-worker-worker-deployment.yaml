@@ -14,8 +14,9 @@
 # aiModel），由人在集群侧维护，不由本单元创建或回收。S3 走 ServiceAccount
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
-# facilities：注入 USE_FACILITIES=true，打开 `override:worker-instructions`（基础指令）
-# 与 `override:worker-think`（workflow 级思考深度），两者都不查 developer；worker 有
+# facilities：注入 USE_FACILITIES=true，打开 `override:worker-instructions`（基础指令）、
+# `override:worker-think`（workflow 级思考深度）与 `override:memory-card-instructions`
+# （MemoryCard 指令，dispatcher / worker 共用），都不查 developer；worker 有
 # skills provider，所以技能正文覆盖（含 post-writing、tiktok-live-shopping）也在这里生效。
 # facilities 不可达时回退 THINK_LEVEL / 镜像内置内容；地址仍只在 agent-worker-activities
 # 的 FACILITIES_REDIS_HOST，worker 不直连 Redis。
@@ -53,7 +54,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.33
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.34
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

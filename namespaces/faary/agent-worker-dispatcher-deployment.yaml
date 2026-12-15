@@ -11,7 +11,7 @@
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
 #
 # facilities 对接：本进程注入 USE_FACILITIES=true 打开 facilities 覆盖（dispatcher
-# 指令、技能正文、思考深度），对**所有**会话生效；但**不直连 Redis**——facilities
+# 指令、技能正文、思考深度、MemoryCard 指令），对**所有**会话生效；但**不直连 Redis**——facilities
 # 的读写是 activities 任务队列上的 activity，地址只在 agent-worker-activities 的
 # FACILITIES_REDIS_HOST。config:developer-list 只决定是否在回复末尾追加 Temporal run
 # 链接。因此这些 override 键在生产即线上 prompt，误写会影响全部会话（含游客）。
@@ -87,7 +87,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.33
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.34
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
