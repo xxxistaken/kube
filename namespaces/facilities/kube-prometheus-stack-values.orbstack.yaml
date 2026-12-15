@@ -1,0 +1,35 @@
+# kube-prometheus-stack 在本地 OrbStack 集群上的额外 values（叠加在
+# kube-prometheus-stack-values.yaml 之上，只用于本地集群，不要用于 EKS）。
+#
+# 背景：OrbStack 的 kubelet `/metrics/cadvisor` 只返回 machine_* 指标，没有
+# container_* 指标（2026-12-15 实测只有 11 条 series），所以 Prometheus 里没有
+# container_cpu_usage_seconds_total / container_memory_working_set_bytes，
+# Grafana 的 Pod 仪表盘只剩 kube-state-metrics 提供的 requests/limits。
+# OrbStack 的 kubelet `/metrics/resource` 端点则提供同样的容器 CPU/内存指标，
+# 只是缺少 stock 仪表盘和 recording rules 过滤的 `metrics_path="/metrics/cadvisor"`
+# 与 `image!=""` 标签。这里启用 resource 端点并用 metricRelabelings 补上这两个标签，
+# 让现有的 Kubernetes / Compute Resources / Pod 仪表盘直接显示实际 CPU 和内存。
+#
+# 安装/升级（叠加主 values 使用）：
+#   helm upgrade --install kube-prometheus-stack kube-prometheus-stack \
+#     --repo https://prometheus-community.github.io/helm-charts --version 96.2.2 \
+#     -n facilities \
+#     -f namespaces/facilities/kube-prometheus-stack-values.yaml \
+#     -f namespaces/facilities/kube-prometheus-stack-values.orbstack.yaml
+#
+# 决策与说明见 .agents/notes/implemented/feature/2026-12-15-add-facilities-kube-prometheus-stack.md。
+# 仅 OrbStack 需要；EKS 的 kubelet 正常暴露 /metrics/cadvisor，不要叠加本文件。
+kubelet:
+  serviceMonitor:
+    resource: true
+    resourcePath: "/metrics/resource"
+    resourceMetricRelabelings:
+      # stock 仪表盘与 k8s.rules 的 recording rules 只匹配 metrics_path=/metrics/cadvisor；
+      # /metrics/resource 没有 metrics_path 标签，这里补成同样的值。
+      - action: replace
+        targetLabel: metrics_path
+        replacement: "/metrics/cadvisor"
+      # stock 仪表盘对容器内存的查询要求 image!=""；/metrics/resource 不暴露 image 标签。
+      - action: replace
+        targetLabel: image
+        replacement: "unknown"

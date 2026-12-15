@@ -30,6 +30,7 @@
 | `facilities` | `stateful-valkey` StatefulSet | 主容器 | `valkey/valkey` | `9-trixie` | 持久化 Valkey（无密码、`--maxmemory 48mb`，AOF + 1Gi PVC，依赖顶层 `cluster/` 的默认 StorageClass）；Service `valkey:6379` 的 selector 指向它 |
 | `facilities` | `site` Deployment | 主容器 | `facilities/site` | `0.0.12` | 内部运维站点（vinext / Next.js），镜像 nonroot、容器监听 3000；提供 Valkey 可编辑键的读写界面，0.0.12 起白名单为 28 个键（0.0.10 起含 `override:worker-instructions` / `override:worker-think`，即 dispatcher 派发的 worker 子任务 agent 的指令与思考深度，`override:worker-think` 复用 think level 校验；0.0.11 新增 `tiktok-live-shopping` 技能的一对覆盖键 `override:skill-tiktok-live-shopping-description` / `-instructions`；0.0.12 新增 `override:crontab-instructions` 定时任务指令覆盖，均未登记 zod schema），think level 取值限定 `off` / `low` / `medium` / `high` / `max`，并对登记了 schema 的键做格式校验 |
 | `facilities` | `gotenberg` Deployment | 主容器 | `gotenberg/gotenberg` | `8` | 独立无状态文档渲染服务（HTTP `:3000`）；2026-12-08 从 `faary` 迁来，由 `faary` 的 `tools` / `website` 通过 `http://gotenberg.facilities:3000` 调用 |
+| `facilities` | kube-prometheus-stack（Helm release `kube-prometheus-stack`） | Operator / Prometheus / Alertmanager / Grafana 等 chart 渲染对象 | chart `kube-prometheus-stack` | `96.2.2`（appVersion `v0.95.2`） | Helm 管理，不经 kustomize；子 chart（grafana 15.0.0、kube-state-metrics 9.2.0、prometheus-node-exporter 6.0.0）使用 chart 默认版本；当前只是 values 入库，未安装 |
 
 > 上表 `faary/` 开头的镜像属于 ECR 仓库 `783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/`；清单里必须写完整镜像名，不要只写短名。`facilities/site` 同理属于同一 ECR 账号下的 `facilities/` 前缀。
 
@@ -149,6 +150,7 @@
 | 2026-12-14 | `faary` | `faary/tools` | `0.0.12` | `0.0.13` | 未记录（用户要求升级到 `0.0.13`） | 本次变更 |
 | 2026-12-15 | `faary` | `faary/gateway-site` | `0.0.1` | `0.0.2` | 上游单个提交 `dc6fc1e`：按 2026-12-09 生效的新版法律文本更新 `lib/i18n/en.json` 与 `lib/i18n/es.json` 中的 Privacy Policy 与 Terms of Service（新增 Gmail 只读接入与 Google API 数据使用披露，改掉 app 注册/登录与账号删除的旧表述，日期同步为 2026-12-09）；只改 locale 字典，页面组件与运行时行为不变。清单只换 tag，环境变量 / Secret / 探针 / 资源 / 安全上下文不变，无数据库、无 init 迁移；未 apply（`faary` 非 development 单元，由人执行） | 见 [note](.agents/notes/implemented/feature/2026-12-15-upgrade-faary-gateway-site-0.0.2.md) |
 | 2026-12-15 | `faary` | `faary/gateway-site` | `0.0.2` | `0.0.3` | 上游单个提交 `f4e1088`：按 2026-12-14 生效的新版法律文本更新 `lib/i18n/en.json` 与 `lib/i18n/es.json` 中的 Privacy Policy 与 Terms of Service（网站/聊天创建与管理 Faary 账号、登录凭据与账号责任、新增 TikTok Shop 创作者接入与仅在用户于聊天中审阅批准后发布 shoppable videos 的披露及授权撤销说明，日期同步为 2026-12-14）；只改 locale 字典，页面组件与运行时行为不变。清单只换 tag，环境变量 / Secret / 探针 / 资源 / 安全上下文不变，无数据库、无 init 迁移；未 apply（`faary` 非 development 单元，由人执行） | 见 [note](.agents/notes/implemented/feature/2026-12-15-upgrade-faary-gateway-site-0.0.3.md) |
+| 2026-12-15 | `facilities` | chart `kube-prometheus-stack` | — | `96.2.2`（appVersion `v0.95.2`） | 新增 facilities 集群监控栈的 Helm values（未安装）；本地 OrbStack 叠加 values 启用 kubelet `/metrics/resource`（stock 仪表盘依赖的 cAdvisor 容器指标在 OrbStack 上不存在） | 见 [note](.agents/notes/implemented/feature/2026-12-15-add-facilities-kube-prometheus-stack.md) |
 
 ## 记录规则
 
@@ -167,6 +169,7 @@
 - **tag 不是 digest**：目前没有用 `@sha256:` 固定内容；需要可复现时再另立决策。
 - **升级 `postgres` 要核对大版本**：大版本升级（如 17 → 18）不能只换 image 复用旧 PVC，要走 `pg_upgrade` 或 dump/restore；18 的 PGDATA 路径也与旧镜像不同，先看镜像与升级说明再动。
 - **升级 Temporal chart 时复核 UI pin**：chart 默认 UI tag 会随 chart 变，`web.image.tag` 这个 pin 要按当时的 release 说明重新确认（见两份 `temporal-values.yaml` 的注释），`numHistoryShards` 装完不可改。
+- **升级 kube-prometheus-stack 时先处理 CRD**：CRD 由 Helm install 创建、`helm upgrade` 不会升级 `crds/` 下的 CRD，升级前按上游升级说明核对 CRD 变更；EKS 不提供的 etcd / controller-manager / scheduler / kube-proxy 抓取在 values 里保持关闭。
 - **只读校验**（不会创建对象）：
 
   ```bash

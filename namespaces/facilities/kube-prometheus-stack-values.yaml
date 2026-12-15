@@ -1,0 +1,146 @@
+# kube-prometheus-stack（facilities 命名空间）的 Helm values。
+#
+# 这份文件不参与 kustomize：监控栈由 Helm release `kube-prometheus-stack` 管理，
+# 不在 kustomization.yaml 的 resources 里，apply.sh 不创建也不回收它。
+# 决策、取舍与验证见 .agents/notes/implemented/feature/2026-12-15-add-facilities-kube-prometheus-stack.md。
+#
+# 安装/升级（chart 96.2.2 = appVersion v0.95.2）：
+#   helm upgrade --install kube-prometheus-stack kube-prometheus-stack \
+#     --repo https://prometheus-community.github.io/helm-charts --version 96.2.2 \
+#     -n facilities -f namespaces/facilities/kube-prometheus-stack-values.yaml
+#
+# release 名固定为 kube-prometheus-stack：Service 名（kube-prometheus-stack-prometheus /
+# -grafana / -alertmanager）、Grafana 内置 datasource 与 Prometheus 的告警地址都按
+# release 名生成。
+#
+# 前提（都在集群侧，不由本文件创建）：
+#   - namespaces/facilities 已 apply（Namespace facilities 已存在）；
+#   - 顶层 cluster/ 的默认 StorageClass 已手动 apply（本文件里的 PVC 不写
+#     storageClassName：EKS 用 ebs-gp3，本地 orbstack 用自带的 local-path）；
+#   - 节点能通过 NAT 拉取 quay.io / docker.io / ghcr.io / registry.k8s.io 镜像；
+#   - Helm 负责 CRDs（crds.enabled: true）：CRD 是集群级对象，不由 kustomize /
+#     apply.sh 管理；Helm 只在 install 时安装 crds/ 下的 CRD，`helm upgrade` 不会
+#     升级已有 CRD。
+#
+# 本地 OrbStack 集群的 kubelet `/metrics/cadvisor` 不暴露 container_* 指标，
+# 只叠加本文件会看到 requests/limits 但看不到实际占用；本地安装/升级需再叠加
+# `kube-prometheus-stack-values.orbstack.yaml`（启用 /metrics/resource）：
+#   helm upgrade --install kube-prometheus-stack kube-prometheus-stack \
+#     --repo https://prometheus-community.github.io/helm-charts --version 96.2.2 \
+#     -n facilities \
+#     -f namespaces/facilities/kube-prometheus-stack-values.yaml \
+#     -f namespaces/facilities/kube-prometheus-stack-values.orbstack.yaml
+#
+# Grafana 没有配置 adminPassword 或 existingSecret：首次 install 时 chart 随机生成
+# admin 密码并写进同命名空间 Secret `kube-prometheus-stack-grafana`，后续 upgrade
+# 通过 lookup 复用该 Secret。不要把密码明文写进本文件；需要接管时改
+# grafana.admin.existingSecret。读取密码：
+#   kubectl -n facilities get secret kube-prometheus-stack-grafana \
+#     -o jsonpath='{.data.admin-password}' | base64 -d
+
+# 安装 kube-prometheus-stack 自带的 CRD（Prometheus / ServiceMonitor / Alertmanager 等）。
+# CRD 由 Helm install 创建，不进入 facilities 的 kustomize 清单。
+crds:
+  enabled: true
+
+# EKS 托管控制面：etcd / kube-controller-manager / kube-scheduler / kube-proxy 不在集群里
+# 作为 Pod 运行，也没有可抓取的 endpoint；关闭对应 ServiceMonitor 与默认规则，避免空目标
+# 和永远不会恢复的告警。保留的抓取：kube-apiserver、kubelet/cAdvisor、CoreDNS、
+# node-exporter 与 kube-state-metrics。
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1
+    # 默认告警只发到 null receiver（没有外部通知渠道）；保留 UI 与 silence 能力。
+    retention: 72h
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    storage:
+      volumeClaimTemplate:
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 1Gi
+
+prometheus:
+  prometheusSpec:
+    replicas: 1
+    retention: 7d
+    # PVC 10Gi 留出 2Gi 余量，先到 retention / retentionSize 任一上限即回收旧数据。
+    retentionSize: 8GiB
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        memory: 2Gi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Gi
+
+grafana:
+  # 不配置 adminPassword / existingSecret：密码由 chart 随机生成到 Secret，见文件头。
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  persistence:
+    enabled: true
+    # 用 StatefulSet 管理 PVC，避免 Deployment 滚动更新时两个 Pod 争用 RWO EBS 卷。
+    type: sts
+    accessModes:
+      - ReadWriteOnce
+    size: 2Gi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
