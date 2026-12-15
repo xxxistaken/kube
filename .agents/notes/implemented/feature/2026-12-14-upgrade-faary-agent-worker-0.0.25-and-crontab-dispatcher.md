@@ -21,7 +21,7 @@ Status: implemented
 `worker-0.0.24..worker-0.0.25` 共 4 个 commit：
 
 - `60a1920` 统一 context helper 与 activity 参数/结果模型（`activity_results.py` 改名 `activity_models.py`，facilities 配置读取的 3s 超时与单次重试改为 `ActivityReadFacilitiesConfig` 模型默认，调用方仍用默认 `invoke()`）；
-- `0f2ca6b` 给 memory card 注入 account profile（`account.*` 只读项与 `profile.*` fallback），`MemoryCardContext` 在用户 uid > 0 时每轮新调用 `ActivityGetUserProfile` 并把结果缓存在 provider state（该 state 已由 `trim_state` 裁剪）；`TemporalContext` 新增 `temporal__update_account_timezone`；
+- `0f2ca6b` 给 memory card 注入 account profile（`account.*` 只读项与 `profile.*` fallback），`MemoryCardContext` 在用户 uid > 0 时每轮新调用 `ActivityGetUserProfile` 并把结果缓存在 provider state（该 state 已由 `trim_state` 裁剪）；`TemporalContext` 新增 `temporal__update_account_timezone`（0.0.35 起改用 account 的 `ReportUserTimezone` 与 activity `report_user_timezone`，见 [0.0.35 note](2026-12-15-upgrade-faary-agent-worker-0.0.35.md)）；
 - `bb846bf` 新增用户定时任务：`CrontabContext` 工具、`crontab` 表与 `00007_crontab` 迁移、Temporal Schedule 的创建/更新/取消 activity、`CrontabDispatcherWorkflow`、`crontab-dispatcher` CLI 与 `crontab_dispatcher` 队列；`MiscActivities` 的 `ai_client` / `think_level` 改为有默认值，因此 crontab-dispatcher 不需要 AI 配置；
 - `8abd896` 文档同步。
 

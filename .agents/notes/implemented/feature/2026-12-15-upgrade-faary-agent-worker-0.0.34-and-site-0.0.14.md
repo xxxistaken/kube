@@ -68,4 +68,5 @@ Status: implemented
 - [facilities 内部运维站点 site](2026-12-02-add-facilities-site.md)
 - [faary facilities 内容覆盖全局生效](../architecture/2026-12-07-faary-facilities-content-override-global.md)
 - 上游源码仓库 `xxx.agent` 的 `worker-0.0.34` tag（`cf2cc01`）与 `xxx.facilities-site` 的 `v0.0.14` tag（`8da215d`）
+- [agent-worker 0.0.35（TikTok Shop 平台改名与账号时区上报契约）](2026-12-15-upgrade-faary-agent-worker-0.0.35.md)
 - 上游 note `.agents/notes/implemented/feature/2026-12-15-memory-card-instructions-override.md`

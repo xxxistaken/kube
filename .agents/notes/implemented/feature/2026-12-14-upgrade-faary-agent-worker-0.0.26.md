@@ -17,7 +17,7 @@ Status: implemented
 1. **六份主容器一起从 `faary/agent-worker:0.0.25` 升到 `0.0.26`**：`agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` / `agent-worker-crontab-dispatcher` / `agent-bridge`。同一镜像被六个进程共用，只改一部分会让进程版本漂移。
 2. **migration 保持 `0.0.5`**：`worker-0.0.25..worker-0.0.26` 不包含 `migrations/` 变更，schema 不变。
 3. **不新增环境变量 / Secret / IAM**：本版本没有新增 CLI 参数或必需环境变量，也没有新的 AWS 权限或 gRPC 调用。
-4. **更新 dispatcher 头部注释**：账号连接平台白名单列出五个平台并说明 `tiktok_shop` / `tiktok_business` 是独立授权，补充 Feishu 出站约束与对 tools 侧 OAuth 配置的依赖。
+4. **更新 dispatcher 头部注释**：账号连接平台白名单列出五个平台并说明 `tiktok_shop` / `tiktok_business` 是独立授权，补充 Feishu 出站约束与对 tools 侧 OAuth 配置的依赖（平台枚举在 0.0.35 改为 `tiktok_shop_creator` / `tiktok_shop_video`，见 [0.0.35 note](2026-12-15-upgrade-faary-agent-worker-0.0.35.md)）。
 
 ### 上游 0.0.26 的行为
 
