@@ -126,9 +126,9 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 | `tiktokShopVideoAppSecret` | TikTok Shop Video 开放平台的 App Secret，与 `TIKTOK_SHOP_VIDEO_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_VIDEO_APP_SECRET` |
 | `tiktokShopCreatorAppSecret` | TikTok Shop Creator 开放平台的 App Secret，与 `TIKTOK_SHOP_CREATOR_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_CREATOR_APP_SECRET` |
 | `tiktokBusinessClientSecret` | TikTok Business 开放平台的 Client Secret，与 `TIKTOK_BUSINESS_CLIENT_ID` 成对 | 是 | 仅 `tools` → `TIKTOK_BUSINESS_CLIENT_SECRET` |
-| `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | `agent-assets` / `gateway-site` / `tools`（同一套凭据）→ `AWS_ACCESS_KEY_ID` |
-| `agentAssetsR2AccessKey` | `agent-assets` 用的 Cloudflare R2 Secret Access Key | 是 | `agent-assets` / `gateway-site` / `tools` → `AWS_SECRET_ACCESS_KEY` |
-| `agentAssetsR2Endpoint` | `agent-assets` 用的 R2 S3 兼容 endpoint（`https://<account-id>.r2.cloudflarestorage.com`） | 否（地址） | `agent-assets` / `gateway-site` / `tools` → `AWS_ENDPOINT_URL_S3` |
+| `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | `agent-assets` / `gateway-site` / `tools` / `message`（同一套凭据）→ `AWS_ACCESS_KEY_ID` |
+| `agentAssetsR2AccessKey` | `agent-assets` 用的 Cloudflare R2 Secret Access Key | 是 | `agent-assets` / `gateway-site` / `tools` / `message` → `AWS_SECRET_ACCESS_KEY` |
+| `agentAssetsR2Endpoint` | `agent-assets` 用的 R2 S3 兼容 endpoint（`https://<account-id>.r2.cloudflarestorage.com`） | 否（地址） | `agent-assets` / `gateway-site` / `tools` / `message` → `AWS_ENDPOINT_URL_S3` |
 | `oauthStateSigningSecret` | OAuth state 签名密钥，用于防 CSRF 与跨服务校验回调 state | 是 | `tools` / `website` → `OAUTH_STATE_SIGNING_SECRET` |
 | `feishuAppSecret` | 飞书应用 App Secret | 是 | 仅 `message` → `FEISHU_APP_SECRET` |
 | `feishuVerificationToken` | 飞书事件订阅 Verification Token，校验回调来源 | 是 | 仅 `message` → `FEISHU_VERIFICATION_TOKEN` |

@@ -38,7 +38,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.14
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.15
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -63,7 +63,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.14
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.15
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -170,6 +170,26 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: feishuEncryptKey
+            # Cloudflare R2（faary-assets 桶，S3 兼容接口，复用 agent-assets 的 agentAssetsR2* 凭据）
+            - name: S3_BUCKET
+              value: faary-assets
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2KeyId
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2AccessKey
+            - name: AWS_DEFAULT_REGION
+              value: auto
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2Endpoint
           readinessProbe:
             httpGet:
               path: /readyz
