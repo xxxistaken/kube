@@ -19,6 +19,8 @@ Status: implemented
 
 ## Decision
 
+本 note 中「子任务必须绑定用户 `message_id`、以带 `dispatch` 信号的 signal-with-start 启动、`find_sub_task` 只查 1 天内 running 任务」的细节已被 [0.0.36 note](2026-12-17-upgrade-faary-agent-worker-0.0.36.md) 部分取代：0.0.36 的 `create_sub_task` 不再接收 `message_id`，首次启动不带信号，`find_sub_task` 支持状态 / 时间范围 / limit，migration 0.0.6 删除 `create_message_id` / `update_message_id`。其余 worker 队列 / Deployment / 状态回报 / 长文档与技能约定仍以本 note 为准。
+
 1. **镜像与迁移**：五份主容器清单（`agent-worker-activities` / `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` / `agent-bridge`）一起从 `0.0.19` 换到 `0.0.20`；唯一引用迁移镜像的 `agent-worker-activities` init 从 `0.0.3` 换到 `0.0.4`。仍然只有 activities 带 `migrate` init。
 2. **删除 sub-task-demo**：移除 `namespaces/faary/agent-worker-sub-task-demo-deployment.yaml` 与 `kustomization.yaml` 的 resources 条目。`apply.sh` 不带 `--prune`，所以集群里的 `Deployment/agent-worker-sub-task-demo` 不会自动消失；发布后由人确认执行 `kubectl -n faary delete deploy agent-worker-sub-task-demo`。保留它反而有害：0.0.20 镜像里已经没有 `sub-task-demo` 命令，Pod 会 `CrashLoopBackOff`。
 3. **新增 agent-worker-worker**：`namespaces/faary/agent-worker-worker-deployment.yaml`，`command: worker`，`replicas: 1`，共用 SA `agent-worker`，没有 init 容器。环境变量与 dispatcher `完全一致`：`TEMPORAL_SERVICE` / `S3_BUCKET` / `LOG_LEVEL`、`AI_CLIENT` / `AI_BASE` / `AI_KEY` / `AI_MODEL`、`THINK_LEVEL=high`、`USE_FACILITIES=true`；资源值也沿用 dispatcher（requests 200m/256Mi、limits.memory 1Gi）。`terminationGracePeriodSeconds: 600` 与 dispatcher / guest 相同，因为 worker 同样有 agent 逻辑，收到 SIGTERM 后要收尾在跑的模型调用。
@@ -74,6 +76,7 @@ Status: implemented
 
 - [业务 worker 的部署约定](2026-11-30-add-faary-agent-worker-deployments.md)
 - [agent-worker 0.0.19](2026-12-08-add-faary-agent-worker-tiktok-shop-and-run-link.md)
+- [agent-worker 0.0.36（子任务与消息 id 解绑）](2026-12-17-upgrade-faary-agent-worker-0.0.36.md)
 - [agent-assets 服务与 caller 约定](2026-12-08-add-faary-agent-assets.md)
 - [facilities 运维站点的 worker 覆盖键](2026-12-02-add-facilities-site.md)
 - [agent-worker 的 Pod Identity 身份](../architecture/2026-11-30-add-faary-agent-worker-service-account.md)
