@@ -280,6 +280,8 @@ Valkey 与站点的细节、取舍与只读校验记录见 [valkey note](.agents
 
 `--context <name>` 指定本次调用使用哪个 kubectl context，默认沿用 kubectl 的当前 context。它同时作用于 server dry-run、apply 与 `--list-prune` 的集群读取——三者必须落在同一个集群上；名字不存在时脚本在预演前用 `kubectl config get-contexts`（只读 kubeconfig）报错退出。`--` 之后透传 `--context` 会被拒绝，要写在 `--` 之前。
 
+apply 输出的状态列（每行末尾的 `unchanged` / `configured` / `created`）由脚本对齐并上色：资源名补齐到同一宽度，状态列对齐、改动一眼可见；`unchanged` 绿色，`configured` / `replaced` 红色，`created` 黄色，预演时的 `(server dry run)` 后缀原样保留。只有 stdout 是终端且未设置 `NO_COLOR` 时才上色；管道进文件或 CI 时只对齐、不带 ANSI 码。预演与真实 apply 同一套处理。决策记录：[note](.agents/notes/implemented/process/2026-12-17-apply-sh-color-status-output.md)。
+
 `--list-prune` 的判定：集群里带 `managed-by=<ns>` 标签、类型属于脚本里的 `prune_allowlist`、且不出现在本次 `kubectl kustomize` 渲染结果里的对象。它只按标签匹配，不区分对象是否由 apply 创建；输出后需要人确认，再手工 `kubectl delete`。
 
 `prune_allowlist` 只是“看哪些类型”的范围（起步为 `core/v1/Namespace`；`development` 另有 `core/v1/Service`、`apps/v1/StatefulSet`，`faary` 另有 `networking.k8s.io/v1/NetworkPolicy` 与 `apps/v1/Deployment`，`cloudflare` 另有 `core/v1/ServiceAccount`、`apps/v1/Deployment`、`policy/v1/PodDisruptionBudget`，`facilities` 另有 `core/v1/Service`、`apps/v1/Deployment`、`apps/v1/StatefulSet`、`networking.k8s.io/v1/NetworkPolicy`）。漏列只会少报候选；新增资源类型时记得补一行。2026-12-08 全部 NetworkPolicy 从清单移除后，两个单元仍保留该类型，用来让 `--list-prune` 列出集群里残留的旧策略，供人确认后手工删除。

@@ -61,6 +61,68 @@ kubectl_cluster() {
   fi
 }
 
+# 是否给 apply 输出上色：仅当 stdout 是终端、且没有设置 NO_COLOR 时。
+# 管道进文件或 CI 时只对齐、不上色，下游解析不会看到 ANSI 码。
+color_apply=0
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  color_apply=1
+fi
+
+# 给 kubectl apply 的输出对齐并上色（dry-run 预演与真实 apply 共用）：
+# 资源名补齐到同一宽度，状态列因此对齐、改动一眼可见；状态颜色：
+# unchanged 绿色、configured / replaced 红色、created 黄色。
+# 其它行（空行、意外输出）原样透传，不上色。
+format_apply_output() {
+  awk -v color="$color_apply" '
+    BEGIN {
+      if (color == "1") {
+        green = "\033[32m"; red = "\033[31m"; yellow = "\033[33m"; reset = "\033[0m"
+      } else {
+        green = red = yellow = reset = ""
+      }
+    }
+    {
+      lines[NR] = $0
+      nf[NR] = NF
+      names[NR] = $1
+      status[NR] = $2
+      if (NF >= 2 && length($1) > width) width = length($1)
+    }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (nf[i] < 2) { print lines[i]; continue }
+        tail = lines[i]
+        sub(/^[^[:space:]]+[[:space:]]+/, "", tail) # 去掉资源名与其后的空白
+        sub(/^[^[:space:]]+/, "", tail)             # 去掉状态词
+        c = ""
+        if (status[i] == "unchanged") c = green
+        else if (status[i] == "configured" || status[i] == "replaced") c = red
+        else if (status[i] == "created") c = yellow
+        pad = ""
+        n = length(names[i])
+        while (n < width) { pad = pad " "; n++ }
+        printf "%s%s ", names[i], pad
+        if (c != "") printf "%s%s%s", c, status[i], reset
+        else printf "%s", status[i]
+        print tail
+      }
+    }
+  '
+}
+
+# 跑 kubectl apply（参数原样传入），stdout 经 format_apply_output 对齐上色后
+# 再打印；对齐需要先知道最长资源名，所以输出缓冲到命令结束。stderr 不捕获，
+# 错误照常直接进终端；失败时返回原退出码，由 set -e 照常退出。
+run_kubectl_apply() {
+  local rc=0
+  local out
+  out=$(kubectl_cluster "${kubectl_args[@]}" "$@") || rc=$?
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out" | format_apply_output
+  fi
+  return "$rc"
+}
+
 # 列出回收候选：带 managed-by 标签、类型在 prune_allowlist 内、但不在本次
 # kustomize 渲染结果里的对象。只读，不删除。
 list_prune_candidates() {
@@ -234,7 +296,7 @@ fi
 printf '\n== 预演 (server dry-run) ==\n'
 printf 'kubectl apply -k %s -n %s%s --dry-run=server\n\n' \
   "$unit_dir" "$ns" "${kube_context:+ --context $kube_context}"
-kubectl_cluster "${kubectl_args[@]}" --dry-run=server
+run_kubectl_apply --dry-run=server
 
 if [ "$preview_only" = true ]; then
   printf '\n仅预演，未修改任何对象。\n'
@@ -257,4 +319,4 @@ if [ "$assume_yes" != true ]; then
 fi
 
 printf '\n== 应用 ==\n'
-kubectl_cluster "${kubectl_args[@]}"
+run_kubectl_apply
