@@ -97,7 +97,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 
 ### 第三方集成（33）
 
-SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Resend 2 个（`account` / `tools` 各 1 个）、Cloudflare R2 4 个（`tools` 1 个，`agent-assets` 3 个）、TikTok Shop 3 个、TikTok Business 1 个、OAuth state 签名密钥 1 个、飞书 3 个、Linkup 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。
+SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Resend 2 个（`account` / `tools` 各 1 个）、Cloudflare R2 4 个（`agent-assets` 的 `agentAssetsR2*` 3 个，加 1 个已无清单消费的 `r2SecretAccessKey`；`tools` / `message` 另复用 `agentAssetsR2*`）、TikTok Shop 3 个（`tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`，加 1 个已无清单消费的 `tiktokShopAppSecret`）、TikTok Business 1 个、OAuth state 签名密钥 1 个、飞书 3 个、Linkup 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。键表中没有清单消费方的键仍计入 51 个登记键，不在本仓库的 `kustomization.yaml` 里引用。
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -121,8 +121,8 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 | `smtpPassword` | SMTP 发信密码/授权码 | 是 | `tools` / `account` → `SMTP_PASSWORD` |
 | `resendApiKeyAccount` | Resend 邮件服务 API key（`account` 专用） | 是 | 仅 `account` → `RESEND_API_KEY` |
 | `resendApiKeyTools` | Resend 邮件服务 API key（`tools` 专用） | 是 | 仅 `tools` → `RESEND_API_KEY` |
-| `r2SecretAccessKey` | Cloudflare R2 对象存储的 Secret Access Key（原 `tools` 的 `faary` 桶凭据） | 是 | 无（2026-12-14 已从 `tools` 移除，改用 `agentAssetsR2*`） |
-| `tiktokShopAppSecret` | TikTok Shop 开放平台的 App Secret，与 `TIKTOK_SHOP_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_APP_SECRET` |
+| `r2SecretAccessKey` | Cloudflare R2 对象存储的 Secret Access Key（原 `tools` 的 `faary` 桶凭据） | 是 | 无（2026-12-14 起清单不再引用，`tools` 改用 `agentAssetsR2*`；键仍登记） |
+| `tiktokShopAppSecret` | TikTok Shop 开放平台的原 App Secret（与旧 `TIKTOK_SHOP_APP_KEY` 成对） | 是 | 无（2026-12-14 起 `tools` 改用 `tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`；键仍登记） |
 | `tiktokShopVideoAppSecret` | TikTok Shop Video 开放平台的 App Secret，与 `TIKTOK_SHOP_VIDEO_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_VIDEO_APP_SECRET` |
 | `tiktokShopCreatorAppSecret` | TikTok Shop Creator 开放平台的 App Secret，与 `TIKTOK_SHOP_CREATOR_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_CREATOR_APP_SECRET` |
 | `tiktokBusinessClientSecret` | TikTok Business 开放平台的 Client Secret，与 `TIKTOK_BUSINESS_CLIENT_ID` 成对 | 是 | 仅 `tools` → `TIKTOK_BUSINESS_CLIENT_SECRET` |
@@ -140,7 +140,7 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 - **`FASTMOSS_CACHE_TTL` 不是 Secret**：它是 `tools` 清单里的固定值 `1m`（FastMoss 接口结果的进程内缓存时长），与 `fastmossApiKey` 无关；调低会增加对 FastMoss 的请求量。
 - **必须与平台后台一致**：`whatsAppVerifyToken`、`whatsAppAppSecret`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId`、`instagramAppId`、`instagramConfigId`、`instagramRedirectUri`、`tiktokRedirectUri` 差一个斜杠或大小写都会被拒，表现为回调验证失败或签名校验失败、消息进不来。
 - **`tiktokCredentialEncryptionKey` 不能直接换掉**：它加密存储了 TikTok 用户凭据（refresh token 等），替换前必须确认旧数据能解密，否则用户要重新授权。
-- **R2 有两套凭据**：`r2*` 是 `tools` 的（`R2_ACCESS_KEY_ID` 在清单里明文、`R2_SECRET_ACCESS_KEY` 取 Secret）；`agentAssetsR2*` 是 `agent-assets` 的（三个键都取 Secret，region 固定写 `auto`）。两套凭据独立轮换，不要互相拷贝；`agent-assets` 的 bucket 是 `faary-assets`。2026-12-11 起 `gateway-site` 复用 `agentAssetsR2*` 读同一个桶的 `markdown/<key>`（官网分享报告页），不新增 Secret 键；**“只读”指应用只调用 `GetObject`，凭据本身的权限与 `agent-assets` 相同（可写）**，需要真正最小权限时要另签发只读 R2 token。
+- **R2：一套在用凭据加一个遗留键**：`agentAssetsR2*` 是 `agent-assets` 的（三个键都取 Secret，region 固定写 `auto`，bucket `faary-assets`）；2026-12-11 起 `gateway-site`、2026-12-13 起 `tools`、2026-12-15 起 `message` 复用同一套凭据（`tools` / `message` 的 `AWS_*` 也是这三个键）。四个消费方一起轮换、一起重启，不要把旧 `r2*` 凭据互相拷贝；旧的 `r2SecretAccessKey` 配合已从 `tools` 删除的明文 `R2_ACCESS_KEY_ID` 自 2026-12-14 起无清单消费，集群侧确认不需要后可清理。`gateway-site` **只读**指应用只调用 `GetObject`，凭据本身的权限与 `agent-assets` 相同（可写）；需要真正最小权限时要另签发只读 R2 token。
 
 ### 清单侧写法
 
@@ -202,11 +202,18 @@ env:
 | 2026-12-08 | `faary/secrets` | 新增 `rdsFaaryShortlinkUri` / `grpcTokenFaaryShortlink` | 新增 `shortlink` 短链服务的数据库 URI（库 `faary_shortlink`）与入站 gRPC 认证 token | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-shortlink-service.md) |
 | 2026-12-08 | `faary/secrets` | 新增 `tiktokShopAppSecret` | `tools` 接入 TikTok Shop 开放平台（注入 `TIKTOK_SHOP_APP_SECRET`）；`TIKTOK_SHOP_APP_KEY` 与 `TIKTOK_SHOP_REDIRECT_URI` 为清单固定值 | 本次变更 |
 | 2026-12-08 | `faary/secrets` | 新增 `rdsAgentAssetsUri` / `grpcTokenAgentAssets` / `agentAssetsR2KeyId` / `agentAssetsR2AccessKey` / `agentAssetsR2Endpoint` | `agent-assets` 入库：Postgres 库 `agent_assets`、gRPC Bearer token、Cloudflare R2 bucket `faary-assets` 的连接参数 | 见 [note](.agents/notes/implemented/feature/2026-12-08-add-faary-agent-assets.md) |
+| 2026-12-11 | `faary/secrets` | 无新增键；`gateway-site` 复用 `agentAssetsR2*` 与 `grpcTokenAgentAssets` | 官网从 Cloudflare Worker 迁到 EKS，分享页只读 R2；gRPC token 为预留 | 见 [note](.agents/notes/implemented/feature/2026-12-11-move-faary-gateway-to-eks.md) |
+| 2026-12-13 | `faary/secrets` | 新增 `oauthStateSigningSecret` / `resendApiKeyAccount` / `resendApiKeyTools` / `tiktokBusinessClientSecret`；`smtpPassword` 消费方新增 `account` | `account` 接入 SMTP 与 Resend；`tools` 接入 Resend、TikTok Business 与 OAuth state 签名；`website` 共用 OAuth state 签名密钥 | `776afd0`，见 [SMTP note](.agents/notes/implemented/feature/2026-12-13-add-faary-account-smtp.md)、[OAuth state note](.agents/notes/implemented/feature/2026-12-13-add-faary-oauth-state-signing-secret.md)、[Resend note](.agents/notes/implemented/feature/2026-12-13-add-faary-resend-api-keys.md)、[TikTok Business note](.agents/notes/implemented/feature/2026-12-13-add-faary-tools-tiktok-business.md) |
+| 2026-12-14 | `faary/secrets` | 新增 `feishuAppSecret` / `feishuVerificationToken` / `feishuEncryptKey` | `message` 接入飞书渠道 | `bf05adb`，见 [note](.agents/notes/implemented/feature/2026-12-14-add-faary-message-feishu.md) |
+| 2026-12-14 | `faary/secrets` | 新增 `tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`；`tiktokShopAppSecret` 不再被清单消费 | `tools` 改用 TikTok Shop Video / Creator 两个开放平台的 App Key / Secret | `73fe70c`，见 [note](.agents/notes/implemented/feature/2026-12-14-add-faary-tools-tiktok-shop-video-secret.md) |
+| 2026-12-14 | `faary/secrets` | 无新增/删除键；`tools` 移除旧 `R2_*` 配置，`r2SecretAccessKey` 不再被清单消费，`agentAssetsR2*` 消费方新增 `tools` | `tools` 改读写 `faary-assets` bucket（S3 兼容接口） | `776afd0`、`b0c5762`，见 [note](.agents/notes/implemented/feature/2026-12-14-add-faary-tools-agent-assets-r2.md) |
+| 2026-12-15 | `faary/secrets` | 无新增键；`agentAssetsR2*` 消费方新增 `message` | `message` 通过 S3 兼容接口读写 `faary-assets` bucket | `d9b8550`，见 [note](.agents/notes/implemented/feature/2026-12-15-add-faary-message-agent-assets-r2.md) |
+| 2026-12-16 | `faary/secrets` | 新增 `linkupApiKey` | `tools` 接入 Linkup 搜索服务（注入 `LINKUP_API_KEY`） | `d8144a1`，见 [note](.agents/notes/implemented/feature/2026-12-16-add-faary-tools-linkup.md) |
 
 ## 轮换与排障
 
 - **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
-- **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；`agentAssetsR2KeyId` 与 `agentAssetsR2AccessKey` 成对；各业务 URI 各自独立轮换。
+- **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；`agentAssetsR2KeyId` 与 `agentAssetsR2AccessKey` 成对（四个消费方 `agent-assets` / `gateway-site` / `tools` / `message` 一起重启）；`oauthStateSigningSecret` 同时影响 `tools` 与 `website`；各业务 URI 各自独立轮换。
 - **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
-- **确认键数**：`faary/secrets` 登记 41 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **确认键数**：`faary/secrets` 登记 51 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
 - **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。

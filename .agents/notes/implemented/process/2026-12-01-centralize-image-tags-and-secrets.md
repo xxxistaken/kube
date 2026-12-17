@@ -48,6 +48,15 @@ README 保留的是**清单侧行为**：URI 必须用集群 writer endpoint、�
 - **对方的非 tag 事实（环境变量取值、地址、开关）**：写进 `PROJECT_STRUCTURE.md` / `README.md` 与相关 note 的现状段落；带日期的 Verification 历史条目保留原样，不追改。
 - 本次合并 `origin/main` 的 4 个提交（`218d0aa`、`a40ced2`、`c06889c`、`0f76ab2`）即按此处理：tag 折进 `IMAGE_TAG_HISTORY.md`；`message` 的 `ACCOUNT_GRPC_ADDR=dns:///account-headless:50050` 与 `ACCOUNT_STUB_ENABLED=false` 写进 `PROJECT_STRUCTURE.md` / `README.md` / 相关 note 的现状，旧的 inline 写法不入库。
 
+## 台账一致性校对（2026-12-17）
+
+后续升级与合并又造成了几处漂移，本次按同一约定补齐（只改文档与注释，不改清单对象）：
+
+- **`IMAGE_TAG_HISTORY.md`**：`agent-worker` `0.0.6` → `0.0.7`（2026-12-02，提交 `9ea5f6e`）的更新历史行在合并中丢失，按原提交信息补回；按 git 历史逐次比对镜像 tag 迁移后，其余 tag 均有对应行，当前版本表与清单 / values 的现行值一致。
+- **`SECRETS.md`**：`r2SecretAccessKey` 已在 2026-12-14 从 `tools` 移除、`tiktokShopAppSecret` 已被 `tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret` 取代，对应消费方与 R2 说明改为现状（两个旧键仍登记、计入 51）；「确认键数」里的旧值 41 改为 51；键集变更历史补上 2026-12-11 至 2026-12-16 的增键与消费方变化（OAuth state / Resend / TikTok Business / 飞书 / TikTok Shop Video / Creator / Linkup，以及 `agentAssetsR2*` 被 `gateway-site` / `tools` / `message` 复用）。
+- **`README.md` 与 `PROJECT_STRUCTURE.md`**：README 的 `faary/secrets` 键数从 41 更新为 51（第三方集成 23 → 33），并补齐 `tools` 与 `message` 的现有接入项；PROJECT_STRUCTURE 删除 `tools` 仍消费 `R2_SECRET_ACCESS_KEY` 的旧叙述，改为 `agentAssetsR2*`。
+- **`namespaces/faary/temporal-values.yaml` 注释**：删掉“Secret 里有 25 个键，分四组”的过期键表，改为指向 `SECRETS.md` 并只保留 Temporal 实际使用的 `rdsTemporalPassword`。
+
 ## Alternatives considered
 
 - **继续留在 README**：读者不用跳转；但 README 已 334 行，键表与 tag 罗列占了近三分之一，而且同一事实仍要在 PROJECT_STRUCTURE 与 note 里重复，本次修正的 tag 漂移就是重复的代价。落选。

@@ -19,20 +19,10 @@
 # （app.kubernetes.io/instance）和 worker 的连接地址都依赖它。
 #
 # 前提（都在集群侧，不由本仓库创建或回收）：
-#   - Secret `secrets`（同命名空间，名字已确认）里有 25 个键，分四组：
-#     `rdsTemporalPassword`（PostgreSQL 用户 `temporal` 的密码，对 temporal 与
-#     temporal_visibility 两个库都有全部权限）；按服务拆开的业务库凭据——
-#     `rdsAgentWorkerPassword` / `rdsAgentWorkerUri`（用户 `agent_worker`、库
-#     `agent_worker` 的密码与完整连接串），`rdsFaaryAccountUri` /
-#     `rdsFaaryMessageUri` / `rdsFaaryToolsUri`（用户与库分别为 faary_account /
-#     faary_message / faary_tools 的完整连接串）；`aiBase` / `aiKey` / `aiModel`
-#     （OpenAI 兼容 API 的 base URL、密钥与模型名，供业务 worker 调模型）；以及
-#     第三方集成键 `sendBlue*`（4）、`whatsApp*`（4）、`tiktok*`（4）、`instagram*`（4）。
-#     除 `rdsTemporalPassword` 外 Temporal 都不用。Temporal 的 connectAddr 已直接写在
-#     下方 values 里，不再需要从 Secret 注入。
-#     RDS 键的约定见 .agents/notes/implemented/feature/2026-11-30-split-faary-rds-secrets.md。
-#     `aiBase` / `aiKey` / `aiModel` 的约定见 .agents/notes/implemented/feature/2026-11-30-add-faary-ai-credentials.md。
-#     第三方集成键的约定见 .agents/notes/implemented/feature/2026-11-30-add-faary-third-party-integration-credentials.md。
+#   - Secret `secrets`（同命名空间，名字已确认）：键集、含义与消费方见根目录
+#     `SECRETS.md`，Temporal 只用 `rdsTemporalPassword`（PostgreSQL 用户 `temporal`
+#     的密码，对 temporal 与 temporal_visibility 两个库都有全部权限）。Temporal 的
+#     connectAddr 已直接写在下方 values 里，不再需要从 Secret 注入。
 #     Secret 的值不能带结尾换行（用 printf / --from-literal 写入），否则会 
 #     `password authentication failed`。
 #   - Aurora Serverless v2 PostgreSQL 里 `temporal`、`temporal_visibility` 两库已存在
