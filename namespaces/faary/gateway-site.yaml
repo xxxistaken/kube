@@ -68,9 +68,11 @@ spec:
             # 不新增 Secret、不改桶结构。
             - name: S3_BUCKET
               value: faary-assets
-            # 应用侧对象前缀，与 agent-assets 的 S3_PREFIX 语义一致；空值表示不做前缀。
-            - name: S3_PREFIX
-              value: ""
+            # 不显式设置 S3_PREFIX：应用侧 `process.env.S3_PREFIX ?? ""` 未设置即
+            # 空前缀，语义相同。写 `value: ""` 会让 kubectl apply 永远报
+            # configured：EnvVar.Value 的 JSON 序列化带 omitempty，API server
+            # 读回时省略 `value: ""`，本地清单（空串）与 live（无 value 字段）
+            # 每次都不同，apply 便发出只重写这一项的空操作 patch。
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
