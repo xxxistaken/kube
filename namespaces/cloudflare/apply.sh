@@ -62,16 +62,17 @@ kubectl_cluster() {
 }
 
 # 是否给 apply 输出上色：仅当 stdout 是终端、且没有设置 NO_COLOR 时。
-# 管道进文件或 CI 时只对齐、不上色，下游解析不会看到 ANSI 码。
+# 管道进文件或 CI 时不上色，下游解析不会看到 ANSI 码。
 color_apply=0
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   color_apply=1
 fi
 
-# 给 kubectl apply 的输出对齐并上色（dry-run 预演与真实 apply 共用）：
-# 资源名补齐到同一宽度，状态列因此对齐、改动一眼可见；状态颜色：
-# unchanged 绿色、configured / replaced 红色、created 黄色。
-# 其它行（空行、意外输出）原样透传，不上色。
+# 给 kubectl apply 的输出逐行上色（dry-run 预演与真实 apply 共用）：
+# 状态颜色：unchanged 绿色、configured / replaced 红色、created 黄色。
+# 其它行（空行、意外输出、不认识的状态词）原样透传，不上色。
+# 不缓冲：处理到一行就打印一行，实时显示；代价是不再把资源名对齐到
+# 同一宽度——对齐需要先缓冲到命令结束，会让输出在 apply 结束后才出现。
 format_apply_output() {
   awk -v color="$color_apply" '
     BEGIN {
@@ -82,47 +83,30 @@ format_apply_output() {
       }
     }
     {
-      lines[NR] = $0
-      nf[NR] = NF
-      names[NR] = $1
-      status[NR] = $2
-      if (NF >= 2 && length($1) > width) width = length($1)
-    }
-    END {
-      for (i = 1; i <= NR; i++) {
-        if (nf[i] < 2) { print lines[i]; continue }
-        tail = lines[i]
+      if (NF >= 2) {
+        tail = $0
         sub(/^[^[:space:]]+[[:space:]]+/, "", tail) # 去掉资源名与其后的空白
         sub(/^[^[:space:]]+/, "", tail)             # 去掉状态词
         c = ""
-        if (status[i] == "unchanged") c = green
-        else if (status[i] == "configured" || status[i] == "replaced") c = red
-        else if (status[i] == "created") c = yellow
-        pad = ""
-        n = length(names[i])
-        while (n < width) { pad = pad " "; n++ }
-        printf "%s%s ", names[i], pad
-        if (c != "") printf "%s%s%s", c, status[i], reset
-        else printf "%s", status[i]
-        print tail
+        if ($2 == "unchanged") c = green
+        else if ($2 == "configured" || $2 == "replaced") c = red
+        else if ($2 == "created") c = yellow
+        if (c != "") printf "%s %s%s%s%s\n", $1, c, $2, reset, tail
+        else printf "%s %s%s\n", $1, $2, tail
+      } else {
+        print $0
       }
+      fflush() # 处理到一行就输出，不等块缓冲攒满
     }
   '
 }
 
-# 跑 kubectl apply（参数原样传入），stdout 经 format_apply_output 对齐上色后
-# 再打印；对齐需要先知道最长资源名，所以输出缓冲到命令结束。stderr 不捕获，
-# 错误照常直接进终端；失败时返回原退出码，由 set -e 照常退出。
+# 跑 kubectl apply（参数原样传入），stdout 直接管道给 format_apply_output
+# 逐行上色输出；stderr 不捕获，错误照常直接进终端；pipefail 下 kubectl
+# 失败时脚本照常由 set -e 退出。
 run_kubectl_apply() {
-  local rc=0
-  local out
-  out=$(kubectl_cluster "${kubectl_args[@]}" "$@") || rc=$?
-  if [ -n "$out" ]; then
-    printf '%s\n' "$out" | format_apply_output
-  fi
-  return "$rc"
+  kubectl_cluster "${kubectl_args[@]}" "$@" | format_apply_output
 }
-
 # 列出回收候选：带 managed-by 标签、类型在 prune_allowlist 内、但不在本次
 # kustomize 渲染结果里的对象。只读，不删除。
 list_prune_candidates() {
