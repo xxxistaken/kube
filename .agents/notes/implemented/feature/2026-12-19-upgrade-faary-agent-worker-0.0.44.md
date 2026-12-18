@@ -53,3 +53,4 @@ Status: implemented
 - [agent-worker 业务 Deployment](2026-11-30-add-faary-agent-worker-deployments.md)
 - 上游源码仓库 `xxx.agent` 的 `worker-0.0.44` tag（`febf102`）
 - 上游 note `.agents/notes/implemented/bug-fix/2026-12-19-storage-cache-activity.md`（跨仓库，无法用相对链接）
+- [agent-worker 0.0.46（stage activity 自行恢复本地输入，移除 workflow 侧 storage_cache / storage_write 调度）](2026-12-19-upgrade-faary-agent-worker-0.0.46.md)（部分取代本 note 中 workflow 依赖 `storage_cache` 准备本地文件的做法）
