@@ -1,0 +1,106 @@
+# agent-worker 的 video-analyse worker：轮询 Temporal 的 `video_analyse` 任务队列，跑
+# `VideoAnalyseWorkflow`。分析步骤（ffmpeg/ffprobe、OpenCV、ASR、OCR）全部是本进程的
+# local activity，依赖镜像内有 ffmpeg/ffprobe、可写模型缓存与临时磁盘。
+#
+# 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
+# command 指定；同一镜像被本目录的七个业务进程共用，各自 command 不同。
+#
+# 本进程不直接访问数据库（DB / trigger activity 都由 workflow 经 Temporal 调 activities），
+# 所以没有迁移用的 init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
+#
+# 前提：同命名空间存在 Secret `secrets`（本进程用键 aiClient / aiBase / aiKey /
+# aiModel），由人在集群侧维护，不由本单元创建或回收。S3 / Firehose 走 ServiceAccount
+# `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里；本进程使用独立桶
+# `video-analyse-783037964060-us-east-1-an`，IAM 需允许该桶读写与分析产物写入。
+#
+# 参数：只接收 TEMPORAL_SERVICE、S3_BUCKET、LOG_LEVEL、LOG_STREAM 与 AI_CLIENT /
+# AI_BASE / AI_KEY / AI_MODEL；入口 CLI 不读 THINK_LEVEL / USE_FACILITIES（没有 agent
+# 指令与思考深度覆盖），也不连 DB / message / account / tools / facilities。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker-video-analyse
+  labels:
+    app.kubernetes.io/name: agent-worker-video-analyse
+    app.kubernetes.io/part-of: agent-worker
+    app.kubernetes.io/component: video-analyse
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-worker-video-analyse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-worker-video-analyse
+        app.kubernetes.io/part-of: agent-worker
+        app.kubernetes.io/component: video-analyse
+    spec:
+      serviceAccountName: agent-worker
+      # 长视频分析可能跑数分钟：收到 SIGTERM 后给在跑的 local activity 留出收尾时间，
+      # 与其它有 agent 逻辑的 worker 一样用 10 分钟（应用侧 graceful_shutdown_timeout 为 8 分钟）。
+      terminationGracePeriodSeconds: 600
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: video-analyse
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.41
+          imagePullPolicy: IfNotPresent
+          # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
+          command:
+            - video-analyse
+          env:
+            # 所有 agent-worker 共用的三项。
+            - name: TEMPORAL_SERVICE
+              value: temporal-frontend:7233
+            # 视频分析专用桶：输入视频与输出产物都读写这里，与其它业务进程的公共桶不同。
+            - name: S3_BUCKET
+              value: video-analyse-783037964060-us-east-1-an
+            # 日志级别固定为 INFO，七个进程一致；只注入主容器，init 迁移容器
+            # （golang-migrate）不读这个变量。要改级别就改这七处。
+            - name: LOG_LEVEL
+              value: INFO
+            # Firehose 投递流名：usage 日志（put_log / put_log_batch）写进这个流。
+            # 六个 worker 进程（dispatcher / activities / worker / guest / crontab-dispatcher / video-analyse）都注入；
+            # bridge 不写 Firehose，没有这个变量。写入权限走 SA `agent-worker`
+            # 的 Pod Identity，IAM 角色需要 firehose:PutRecord / PutRecordBatch。
+            - name: LOG_STREAM
+              value: AgentLogs
+            # 模型客户端类型：openai（默认）或 gemini，click 的 Choice 只接受这两个值。
+            # 值来自 Secret 键 aiClient；该键不存在时容器会停在
+            # CreateContainerConfigError，值非法时进程启动即退出。
+            - name: AI_CLIENT
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiClient
+            # 模型接入信息，来自 Secret 的 aiBase / aiKey / aiModel 三个键。
+            # AI_BASE 只在 AI_CLIENT=openai 时使用，gemini 忽略它。
+            - name: AI_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiBase
+            - name: AI_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiKey
+            - name: AI_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: aiModel
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
