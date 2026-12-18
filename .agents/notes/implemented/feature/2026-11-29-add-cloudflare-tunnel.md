@@ -62,3 +62,4 @@ Status: implemented
 ## Related
 
 - NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。
+- 镜像升级：[cloudflared 2026.12.2 升级](2026-12-18-upgrade-cloudflared-2026.12.2.md)。
