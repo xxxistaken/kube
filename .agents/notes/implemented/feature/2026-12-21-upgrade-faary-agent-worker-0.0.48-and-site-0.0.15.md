@@ -16,7 +16,7 @@ Status: implemented
 
 ### 上游 0.0.48 的行为（`xxx.agent`，`worker-0.0.47..worker-0.0.48` 指向 `69865e3`）
 
-- **视频分析支持分享链接解析下载**（`69865e3`）：`rea_video/util.py` 的 `fetch` 新增 `extract_media` 开关，只有 `VideoAnalyseActivities.acquire` 的 `url` 源传 `True`；先用 yt-dlp 解析 TikTok / YouTube 等分享链接，只选同时含视频轨与音频轨的完整格式（优先 mp4、短边 ≤ 720 中选长边最大且码率最高），解析失败回退为直接下载原 URL；实际下载改用 curl-cffi（`impersonate="chrome"`）流式写入 `.part` 临时文件后原子替换，HTTP 4xx/5xx 抛错。主依赖新增 `yt-dlp` 与 `curl-cffi`，`uv.lock` 同步；OCR / ASR 模型与素材下载保持直接下载。
+- **视频分析支持分享链接解析下载**（`69865e3`）：`rea_video/util.py` 的 `fetch` 新增 `extract_media` 开关，只有 `VideoAnalyseActivities.acquire` 的 `url` 源传 `True`；先用 yt-dlp 解析 TikTok / YouTube 等分享链接，只选同时含视频轨与音频轨的完整格式（优先 mp4、短边 ≤ 720 中选长边最大且码率最高），解析失败回退为直接下载原 URL；实际下载改用 curl-cffi（`impersonate="chrome"`）流式写入 `.part` 临时文件后原子替换，HTTP 4xx/5xx 抛错。主依赖新增 `yt-dlp` 与 `curl-cffi`，`uv.lock` 同步；OCR / ASR 模型与素材下载保持直接下载（0.0.49 起下载统一改为 yt-dlp，见 [0.0.49 note](2026-12-21-upgrade-faary-agent-worker-0.0.49.md)）。
 - **视频分析预签名图片过期时间改为 1 小时**（`ecbb326`）：`VideoAnalyseWorkflow` 调用 `ActivityStoragePreSign` 时显式传 `expire=timedelta(hours=1)`，避免失败重放后 15 分钟过期。
 - **新增 `storage_head_object` local activity**（`27e21a8`）：输入 `key` 与可选 `bucket`，返回 `StorageItemHead`（`content_length`、可选 `content_type`），key 不存在返回 `None`，其它 S3 错误上抛；已注册进 `StorageActivities.activities`，目前没有 workflow 调用方。
 - **工具结果图片支持与 AI 客户端重构**（`81d9f7d`、`1e296e8`）：新增 `worker/client_factory.py` 的 `create_ai_client_factory` 供 dispatcher / guest / worker / video-analyse 四个入口共用；Gemini 原生客户端改用 `ImageToolGeminiChatClient` 子类，把工具结果里 `uri` / `data` 图片转成 `FunctionResponse.parts`；OpenAI 的 `create_chat_options` 固定 `store=False`，避免 DeepSeek 的 `/responses` 端点因 `previous_response_id` 续写失败；无新环境变量。
