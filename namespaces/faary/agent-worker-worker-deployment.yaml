@@ -21,8 +21,13 @@
 # facilities 不可达时回退 THINK_LEVEL / 镜像内置内容；地址仍只在 agent-worker-activities
 # 的 FACILITIES_REDIS_HOST，worker 不直连 Redis。
 #
-# 参数与 dispatcher 完全一致（AI_*、THINK_LEVEL、USE_FACILITIES、LOG_STREAM、公共三项），区别只有
-# command 与队列；本进程同样有 agent 逻辑，收到 SIGTERM 后要收尾在跑的任务。
+# 视频分析：模型可用 `video_analyse__run` 启动 `VideoAnalyseWorkflow` 子流程（仅
+# http(s) URL，限 2 分钟 / 200 MB），并用 `video_analyse__read_keyframe` 读取报告中的
+# 关键帧；需要注入 `VIDEO_ANALYSE_BUCKET`（workflow 经 local read_config 读取）。
+#
+# 参数与 dispatcher 完全一致（AI_*、THINK_LEVEL、USE_FACILITIES、LOG_STREAM、两个
+# 存储桶、TEMPORAL_SERVICE / LOG_LEVEL），区别只有 command 与队列；本进程同样有 agent
+# 逻辑，收到 SIGTERM 后要收尾在跑的任务。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -54,17 +59,22 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.49
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.50
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
             - worker
           env:
-            # 所有 agent-worker 共用的三项。
+            # 公共环境变量。
             - name: TEMPORAL_SERVICE
               value: temporal-frontend:7233
-            - name: S3_BUCKET
+            # 两个 S3 桶名是 CLI 必填参数（缺任一个启动即退出），写入
+            # MiscActivities.config 供 workflow 经 local activity read_config 读取：
+            # agent 会话与历史归档走 agent-backup，视频分析产物走 video-analyse。
+            - name: AGENT_BACKUP_BUCKET
               value: agent-backup-783037964060-us-east-1-an
+            - name: VIDEO_ANALYSE_BUCKET
+              value: video-analyse-783037964060-us-east-1-an
             # 日志级别固定为 INFO，七个进程一致；只注入主容器，init 迁移容器
             # （golang-migrate）不读这个变量。要改级别就改这六处。
             - name: LOG_LEVEL
@@ -110,8 +120,9 @@ spec:
               value: "high"
             # 打开 facilities 覆盖：override:worker-instructions 与
             # override:worker-think；facilities 不可达时回退镜像内置内容与 THINK_LEVEL。
-            # 这个变量由 worker 的 local activity read_env 读取，所以必须注入本进程；
-            # facilities 的 Redis 地址在 activities，不在这里。
+            # 这个变量由 worker CLI 的 --use-facilities 开关读入并写入
+            # MiscActivities.config（workflow 经 local activity read_config 读取），
+            # 所以必须注入本进程；facilities 的 Redis 地址在 activities，不在这里。
             - name: USE_FACILITIES
               value: "true"
           resources:

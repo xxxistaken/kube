@@ -13,9 +13,10 @@
 # `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里；本进程使用独立桶
 # `video-analyse-783037964060-us-east-1-an`，IAM 需允许该桶读写与分析产物写入。
 #
-# 参数：只接收 TEMPORAL_SERVICE、S3_BUCKET、LOG_LEVEL、LOG_STREAM 与 AI_CLIENT /
-# AI_BASE / AI_KEY / AI_MODEL；入口 CLI 不读 THINK_LEVEL / USE_FACILITIES（没有 agent
-# 指令与思考深度覆盖），也不连 DB / message / account / tools / facilities。
+# 参数：接收 TEMPORAL_SERVICE、AGENT_BACKUP_BUCKET、VIDEO_ANALYSE_BUCKET、LOG_LEVEL、
+# LOG_STREAM 与 AI_CLIENT / AI_BASE / AI_KEY / AI_MODEL；入口 CLI 不读 THINK_LEVEL /
+# USE_FACILITIES（没有 agent 指令与思考深度覆盖），也不连 DB / message / account /
+# tools / facilities。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,17 +47,21 @@ spec:
           type: RuntimeDefault
       containers:
         - name: video-analyse
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.49
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.50
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
             - video-analyse
           env:
-            # 所有 agent-worker 共用的三项。
+            # 公共环境变量。
             - name: TEMPORAL_SERVICE
               value: temporal-frontend:7233
-            # 视频分析专用桶：输入视频与输出产物都读写这里，与其它业务进程的公共桶不同。
-            - name: S3_BUCKET
+            # 两个 S3 桶名是 CLI 必填参数（缺任一个启动即退出）：会话桶
+            # AGENT_BACKUP_BUCKET 只写入 MiscActivities.config（本进程的 workflow 不使用），
+            # 视频分析专用桶 VIDEO_ANALYSE_BUCKET 存输入视频与输出产物。
+            - name: AGENT_BACKUP_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+            - name: VIDEO_ANALYSE_BUCKET
               value: video-analyse-783037964060-us-east-1-an
             # 日志级别固定为 INFO，七个进程一致；只注入主容器，init 迁移容器
             # （golang-migrate）不读这个变量。要改级别就改这七处。

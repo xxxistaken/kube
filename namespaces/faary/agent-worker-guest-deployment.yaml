@@ -16,7 +16,7 @@
 # facilities：注入 USE_FACILITIES=true，打开 override:guest-think（workflow 级思考
 # 深度）与 override:guest-instructions（游客指令，对 uid=0 同样生效）；guest 没有
 # skills provider，override:skill-* 在 guest 侧不生效。facilities 不可达时回退
-# THINK_LEVEL / 镜像内置指令；每轮多一次本地 read_env 判定。地址仍只在
+# THINK_LEVEL / 镜像内置指令；每轮多一次本地 read_config 判定。地址仍只在
 # agent-worker-activities 的 FACILITIES_REDIS_HOST，guest 不直连 Redis。
 #
 # guest onboarding handoff：游客注册/绑定成功后，guest workflow 静默跑一轮内部
@@ -60,17 +60,23 @@ spec:
           type: RuntimeDefault
       containers:
         - name: guest
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.49
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.50
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
             - guest
           env:
-            # 所有 agent-worker 共用的三项。
+            # 公共环境变量。
             - name: TEMPORAL_SERVICE
               value: temporal-frontend:7233
-            - name: S3_BUCKET
+            # 两个 S3 桶名是 CLI 必填参数（缺任一个启动即退出），写入
+            # MiscActivities.config 供 workflow 经 local activity read_config 读取：
+            # agent 会话与历史归档走 agent-backup（guest 也用它），video-analyse 当前
+            # 本进程不调用但 CLI 必填。
+            - name: AGENT_BACKUP_BUCKET
               value: agent-backup-783037964060-us-east-1-an
+            - name: VIDEO_ANALYSE_BUCKET
+              value: video-analyse-783037964060-us-east-1-an
             # 日志级别固定为 INFO，七个进程一致；只注入主容器，init 迁移容器
             # （golang-migrate）不读这个变量。要改级别就改这六处。
             - name: LOG_LEVEL
@@ -117,7 +123,9 @@ spec:
               value: "high"
             # 打开 facilities 覆盖：override:guest-think（workflow 级思考深度）与
             # override:guest-instructions（游客指令，对所有游客生效）；
-            # 两者都不查 developer，理由与边界见文件头部注释。
+            # 两者都不查 developer，理由与边界见文件头部注释。变量由 guest CLI 的
+            # --use-facilities 开关读入并写入 MiscActivities.config（workflow 经
+            # local activity read_config 读取），所以必须注入本进程。
             - name: USE_FACILITIES
               value: "true"
           resources:

@@ -80,17 +80,22 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.49
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.50
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
             - activities
           env:
-            # 所有 agent-worker 共用的三项。
+            # 公共环境变量。
             - name: TEMPORAL_SERVICE
               value: temporal-frontend:7233
-            - name: S3_BUCKET
+            # 两个 S3 桶名是 CLI 必填参数（缺任一个启动即退出），写入
+            # MiscActivities.config 供 workflow 经 local activity read_config 读取：
+            # agent 会话与历史归档走 agent-backup，视频分析产物走 video-analyse。
+            - name: AGENT_BACKUP_BUCKET
               value: agent-backup-783037964060-us-east-1-an
+            - name: VIDEO_ANALYSE_BUCKET
+              value: video-analyse-783037964060-us-east-1-an
             # 日志级别固定为 INFO，七个进程一致；只注入主容器，init 迁移容器
             # （golang-migrate）不读这个变量。要改级别就改这六处。
             - name: LOG_LEVEL

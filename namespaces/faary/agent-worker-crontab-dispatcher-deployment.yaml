@@ -16,9 +16,11 @@
 # 前提：ServiceAccount `agent-worker` 与它背后的 EKS Pod Identity 由人在集群侧维护
 # （Firehose 写入权限）；本进程不引用 Secret `secrets`，也不读写 S3。
 #
-# 参数：只接收 TEMPORAL_SERVICE、LOG_STREAM 与公共 LOG_LEVEL，不需要 S3_BUCKET /
-# DB / AI_* / USE_FACILITIES。没有本 Deployment 时，schedule 到点触发的 workflow
-# 会在 `crontab_dispatcher` 队列里排队。
+# 参数：接收 TEMPORAL_SERVICE、LOG_STREAM、AGENT_BACKUP_BUCKET、
+# VIDEO_ANALYSE_BUCKET 与公共 LOG_LEVEL，不需要 DB / AI_* / USE_FACILITIES。两个桶名
+# 是 CLI 必填参数（缺任一个启动即退出），虽然本进程不读写 S3，只是写入
+# MiscActivities.config。没有本 Deployment 时，schedule 到点触发的 workflow 会在
+# `crontab_dispatcher` 队列里排队。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: crontab-dispatcher
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.49
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.50
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -54,6 +56,12 @@ spec:
           env:
             - name: TEMPORAL_SERVICE
               value: temporal-frontend:7233
+            # 两个 S3 桶名是 CLI 必填参数（缺任一个启动即退出）；本进程当前不读写 S3，
+            # 值只写入 MiscActivities.config。
+            - name: AGENT_BACKUP_BUCKET
+              value: agent-backup-783037964060-us-east-1-an
+            - name: VIDEO_ANALYSE_BUCKET
+              value: video-analyse-783037964060-us-east-1-an
             # 日志级别固定为 INFO，七个进程一致；只注入主容器，init 迁移容器
             # （golang-migrate）不读这个变量。要改级别就改这六处。
             - name: LOG_LEVEL
