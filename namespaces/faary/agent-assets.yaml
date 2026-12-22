@@ -20,14 +20,16 @@
 # 元数据查询、markdown 类型与过期校验后直接返回，跳过 R2 正文读取，content
 # 为空；错误语义（InvalidArgument / NotFound）与默认 false 时的行为都不变。
 #
-# 0.0.8 起新增 PutAgentImage：把图片字节按内容 SHA-256（无填充 base64url）写入
-# R2 对象 agent-images/<hash>（再叠加环境级 S3_PREFIX），请求的 mime_type 作为
-# 对象 Content-Type；只写对象存储、不写数据库，也不分配 assets.key。返回的
-# address.key 是完整逻辑路径 agent-images/<hash>，cdn_address 为
-# AGENT_ASSETS_CDN_PREFIX + key。空请求 / 空 content / 空白 mime_type 返回
-# InvalidArgument，上传失败返回 Internal。该 RPC 是追加式的，与 0.0.7 滚动兼容。
+# 0.0.9 起提供 PutAgentAsset：把资产字节按内容 SHA-256（无填充 base64url）写入
+# R2 对象 agent-assets/<mime 大类>/<hash>（再叠加环境级 S3_PREFIX），请求的
+# mime_type 先经 mime.ParseMediaType 解析校验并取顶层类型作为路径前缀，原始
+# mime_type 作为对象 Content-Type；只写对象存储、不写数据库，也不分配 assets.key。
+# 返回的 address.key 是完整逻辑路径 agent-assets/<mime 大类>/<hash>，cdn_address
+# 为 AGENT_ASSETS_CDN_PREFIX + key。空请求 / 空 content / 空白或非法 mime_type
+# 返回 InvalidArgument，上传失败返回 Internal。0.0.8 的 PutAgentImage 方法名已
+# 移除（方法改名为 PutAgentAsset，与 0.0.8 无滚动兼容；当前无调用方）。
 # 注意 gateway-site 的 /s/<key> 目前只按 12 位 base62 读 markdown/<key>，
-# 图片的 cdn_address（/s/agent-images/<hash>）暂不能经该路由渲染。
+# 资产的 cdn_address（/s/agent-assets/<mime 大类>/<hash>）暂不能经该路由渲染。
 #
 # 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
 # command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
@@ -109,7 +111,7 @@ spec:
                 - ALL
       containers:
         - name: agent-assets
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.8
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.9
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc

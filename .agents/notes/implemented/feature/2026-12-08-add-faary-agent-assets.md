@@ -81,6 +81,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [0.0.6 升级 note](2026-12-08-upgrade-faary-agent-assets-meta-only.md)：`ReadMarkdownRequest.meta_only` 只读元数据、跳过 R2 正文读取。
 - [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)：对外 key 改为 12 位 base62、`assets.key` uuid → text 的迁移前提与发布顺序。
 - [0.0.8 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-image.md)：新增 `PutAgentImage`（只写 R2 不写数据库，按内容哈希存 `agent-images/<hash>`）。
+- [0.0.9 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md)：`PutAgentImage` 更名为 `PutAgentAsset`，对象 key 改为 `agent-assets/<mime 大类>/<hash>`。
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。

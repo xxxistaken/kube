@@ -59,3 +59,4 @@ Status: implemented
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：主镜像与迁移镜像的当前 tag 与升级历史。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
 - 上游 `agent-assets` 仓库的提交 `91b6f47`（update proto）与 `4957017`（feat: add PutAgentImage storing images in S3 by content hash）及其 note `2026-12-22-put-agent-image.md`。
+- [0.0.9 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md)：`PutAgentImage` 更名为 `PutAgentAsset`、key 增加 MIME 大类前缀（部分取代本 note 的 RPC 名称与 key 布局）。
