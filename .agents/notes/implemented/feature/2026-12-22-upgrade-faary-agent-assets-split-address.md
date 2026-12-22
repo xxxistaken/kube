@@ -57,6 +57,7 @@ Status: implemented
 
 - [0.0.9 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md)：上一版 `PutAgentImage` 更名 `PutAgentAsset` 与 MIME 大类路径。
 - [agent-worker 0.0.59 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)：入站媒体与视频关键帧通过 `put_agent_asset` 使用 `cdn_address`。
+- [agent-worker 0.0.60 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.60.md)：长文档资产保存改用 `markdown_address`、读取只传 `key`，媒体转存继续用原始内容 `cdn_address`。
 - [初装 note](2026-12-08-add-faary-agent-assets.md)：服务部署配置、Secret 键与环境变量表。
 - [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md)：`ReadMarkdown` 的 `cdn_address` 回退与旧 CDN 前缀取值。
 - [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)：此前把渲染前缀切到 `https://faary.ai/s/` 的背景。

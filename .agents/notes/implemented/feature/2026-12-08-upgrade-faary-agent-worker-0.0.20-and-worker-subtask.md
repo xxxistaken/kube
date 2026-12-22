@@ -34,7 +34,7 @@ Status: implemented
 - **dispatcher 派发**：`task_management__create_sub_task(task_type="worker")` 先落库再以 signal-with-start 启动 `subtask-{uid}-{task_id}`；`task_management__dispatch_message_to_worker(task_id, message_id, message_content)` 转发用户后续回复。worker 不能创建 / 取消子任务，只能 `task_management__report_status`。
 - **状态同步**：worker 的 `report_status` 写一条 `target=dispatcher` 的 `trigger_message`（`event_type: task_management.sub_task_status`）并 signal `dispatch-{uid}`；`finished` / `error` 同时写 `finish_at` / `response_text`，`waiting_confirmation` 保持 running。用户可见的最终结果由 worker 自己发，dispatcher 不重复通知。
 - **结束兜底**：`run_agent()` 返回 `False` 且本轮没有成功上报时，worker 记 error 日志，补写一条 `error` 状态事件，并把任务标记 finished。
-- **长文档 assets**：dispatcher（`uid>0`）可用 `assets__save_markdown(name, content, business_type, expire_at?)` / `assets__read_markdown(url?, key?)` / `assets__list_markdown(...)`；`save_markdown` 使用 `maximum_attempts=1`（无幂等键，避免重试生成重复文档）。游客 `uid=0` 不注入这些工具。
+- **长文档 assets**：dispatcher（`uid>0`）可用 `assets__save_markdown(name, content, business_type, expire_at?)` / `assets__read_markdown(key)` / `assets__list_markdown(...)`；0.0.60 起保存返回的 `url` 取服务 `markdown_address`（`https://faary.ai/s/<key>`），读取只收 `key`（模型从 Markdown 链接提取，不再接收 `url`），见 [0.0.60 note](2026-12-22-upgrade-faary-agent-worker-0.0.60.md)；`save_markdown` 使用 `maximum_attempts=1`（无幂等键，避免重试生成重复文档）。游客 `uid=0` 不注入这些工具。
 - **post-writing 技能**：源码把技能文案交给运营维护；本仓库 facilities site 的对应覆盖键（`override:skill-post-writing-description` / `-instructions`）从本次升级起可被读取。
 - **删除 demo**：`SubTaskType` 只剩 `worker`，`SubTaskActivities` 查询显式限定 `task_type = 'worker'`；DB enum 的历史 `demo` 值保留但不创建、不查询。
 

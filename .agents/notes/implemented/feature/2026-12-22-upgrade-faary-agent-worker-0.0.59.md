@@ -50,6 +50,7 @@ Status: implemented
 
 ## Related
 
+- [agent-worker 0.0.60（下一版本）](2026-12-22-upgrade-faary-agent-worker-0.0.60.md)：长文档资产保存改用 `markdown_address`、读取只传 `key`；原始内容 `cdn_address` 在 agent-assets 0.0.10 起指向 `https://assets.faary.ai/`。
 - [agent-worker 0.0.58（上一版本）](2026-12-22-upgrade-faary-agent-worker-0.0.58.md)
 - [agent-worker 0.0.50（视频分析 agent 工具与存储桶拆分）](2026-12-21-upgrade-faary-agent-worker-0.0.50.md)
 - [agent-assets 0.0.9（PutAgentAsset 契约）](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md)
