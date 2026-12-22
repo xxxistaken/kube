@@ -9,14 +9,15 @@
 # 时 golang-migrate 的 PostgreSQL advisory lock 会让并发启动串行，已是最新则是 no-op。
 #
 # 迁移保证的 schema：`trigger_message`（OAuth 完成事件唤醒 agent 用，含定时任务
-# 回复路由所需的 `conversation_id`）、登录用户 dispatch history 的
+# 回复路由所需的 `conversation_id`）与 `trigger_message_content`（trigger 的有序
+# 文本 / 图片内容项，`00010_trigger_message_content` 从原 `content` 列与
+# `trigger_message_image` 子表迁移并删除旧列 / 旧表；`temporal__get_trigger`
+# 按内容项顺序返回文本与图片 Content）、登录用户 dispatch history 的
 # `(uid, message_id) where uid > 0` 唯一索引（要求库里无重复，应用前先只读核对）、
 # `agent_sub_task_type` 与 `trigger_target` 的 `worker` 枚举值
 # （`00006_worker_sub_task`，worker 的 trigger 查询依赖它），以及 `crontab` 表
 # （`00007_crontab`，用户定时任务；dispatcher 的 crontab 工具与 crontab-dispatcher
-# 的触发 workflow 依赖它），以及 `trigger_message_image` 表
-# （`00009_trigger_message_image`，trigger 的图片附件；guest handoff 期间收到的图片
-# 随 trigger 交给主 agent，`temporal__get_trigger` 返回图片内容依赖它）。
+# 的触发 workflow 依赖它）。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
@@ -57,7 +58,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.7
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.8
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -82,7 +83,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.53
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.54
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

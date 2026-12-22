@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 注：0.0.53 未部署，随后由 [0.0.54](2026-12-22-upgrade-faary-agent-worker-0.0.54.md) 取代其中 `trigger_message_image` 子表设计（改为 `trigger_message_content` 有序内容项）。
+
 ## Problem
 
 `faary` 的七份 `agent-worker` Deployment pin 在 `agent-worker:0.0.52`，migration 为 `0.0.6`。上游 `xxx.agent` 的 `worker-0.0.53` 相对 `worker-0.0.52` 有 3 个提交，需要处理两类问题：
