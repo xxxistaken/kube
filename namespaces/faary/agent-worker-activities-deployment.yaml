@@ -83,7 +83,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.58
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.59
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -158,7 +158,9 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryTools
-            # agent assets 的 Markdown 读写 activity 注册在本进程；
+            # agent assets 的 Markdown 读写与 put_agent_asset（入站消息媒体 / 视频
+            # 关键帧转存到 agent CDN，依赖 agent-assets 0.0.9 的 PutAgentAsset，
+            # 并使用本进程已注入的 StorageActivities）activity 注册在本进程；
             # 服务地址用 headless Service，理由同 message / account / tools：
             # DNS 直接返回每个 Ready Pod 的地址，配合 round_robin。
             - name: AGENT_ASSETS_SERVICE

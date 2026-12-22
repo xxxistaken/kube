@@ -27,7 +27,8 @@
 # 返回的 address.key 是完整逻辑路径 agent-assets/<mime 大类>/<hash>，cdn_address
 # 为 AGENT_ASSETS_CDN_PREFIX + key。空请求 / 空 content / 空白或非法 mime_type
 # 返回 InvalidArgument，上传失败返回 Internal。0.0.8 的 PutAgentImage 方法名已
-# 移除（方法改名为 PutAgentAsset，与 0.0.8 无滚动兼容；当前无调用方）。
+# 移除（方法改名为 PutAgentAsset，与 0.0.8 无滚动兼容；agent-worker 0.0.59 起
+# 经 activities 的 put_agent_asset 调用，入站媒体与视频关键帧转存依赖它）。
 # 注意 gateway-site 的 /s/<key> 目前只按 12 位 base62 读 markdown/<key>，
 # 资产的 cdn_address（/s/agent-assets/<mime 大类>/<hash>）暂不能经该路由渲染。
 #

@@ -23,7 +23,8 @@
 #
 # 视频分析：模型可用 `video_analyse__run` 启动 `VideoAnalyseWorkflow` 子流程（仅
 # http(s) URL，限 2 分钟 / 200 MB），并用 `video_analyse__read_keyframe` 读取报告中的
-# 关键帧；需要注入 `VIDEO_ANALYSE_BUCKET`（workflow 经 local read_config 读取）。
+# 关键帧（经 activities 的 `put_agent_asset` 转存到 agent-assets CDN，需要
+# agent-assets 0.0.9）；需要注入 `VIDEO_ANALYSE_BUCKET`（workflow 经 local read_config 读取）。
 #
 # 参数与 dispatcher 完全一致（AI_*、THINK_LEVEL、USE_FACILITIES、LOG_STREAM、两个
 # 存储桶、TEMPORAL_SERVICE / LOG_LEVEL），区别只有 command 与队列；本进程同样有 agent
@@ -59,7 +60,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.58
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.59
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

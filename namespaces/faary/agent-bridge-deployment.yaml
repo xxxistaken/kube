@@ -11,6 +11,11 @@
 # trigger_message，再以 `trigger` 信号唤醒 `dispatch-{uid}`；因此还需要 tools 的
 # gRPC 地址与 token。
 #
+# 入站媒体转存：claim 后、落库前若消息带 `media_url`，先经 activities 队列的
+# `put_agent_asset` 把外部媒体下载并转存到 agent-assets 的自有 CDN（`PutAgentAsset`，
+# 需要 agent-assets 0.0.9），再把 CDN 地址与解析出的 MIME 写入 `persist_message` 与
+# `InboundMessage`；转存失败则不落库、不投递，依赖消息服务 lease 重试。
+#
 # 前提：ServiceAccount `agent-worker` 与它背后的 EKS Pod Identity 由人在集群侧
 # 维护、不在清单里；Secret 引用 `secrets/grpcTokenFaaryMessage`（MESSAGE_SERVICE_TOKEN）
 # 与 `secrets/grpcTokenFaaryTools`（TOOLS_SERVICE_TOKEN）。
@@ -41,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bridge
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.58
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.59
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

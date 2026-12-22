@@ -37,7 +37,7 @@ Status: implemented
 
 - 图片地址由内容唯一确定，天然去重、调用方可复现地址；代价是不同 MIME 类型但相同字节的图片共享同一对象，后写入的 `Content-Type` 覆盖前者。
 - 图片对象不会被自动删除，需要 S3 lifecycle 或后续清理策略；服务端没有图片读取 RPC，调用方依赖 `cdn_address` 或自行按 key 读取对象。
-- 当前 `gateway-site` 还不支持 `/s/agent-images/<hash>`，所以图片的 `cdn_address` 在打通 CDN 路由前不能直接访问；因为还没有调用方，这一缺口暂不影响生产。
+- 当前 `gateway-site` 还不支持 `/s/agent-images/<hash>`，所以图片的 `cdn_address` 在打通 CDN 路由前不能直接访问；0.0.8 未上线且当时没有调用方（后续 0.0.9 与 worker 0.0.59 的资产调用与路由现状见 [0.0.9 note](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md) 与 [0.0.59 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)）。
 - 本次未 apply；`faary` 是线上单元，按应用边界由人确认后执行 `./namespaces/faary/apply.sh`。
 
 ## Testing

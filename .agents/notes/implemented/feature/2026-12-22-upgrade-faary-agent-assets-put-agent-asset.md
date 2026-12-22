@@ -15,13 +15,13 @@ Status: implemented
 3. **对象 key 带 MIME 大类前缀**：请求的 `mime_type` 先经 `mime.ParseMediaType` 解析校验，空白或非法（如缺少 `/`）返回 `InvalidArgument`；取解析后的顶层类型（大小写与参数归一化，如 `Image/PNG; foo=bar` → `image`）作为路径段，与内容 SHA-256 的无填充 URL-safe base64（43 字符）组成对象 key `agent-assets/<mime 大类>/<hash>`（再叠加环境级 `S3_PREFIX`）。原始 `mime_type` 仍作为对象 `Content-Type`；nil 请求 / 空 `content` / 空 `mime_type` 仍返回 `InvalidArgument`，上传失败返回 `Internal`。
 4. **响应与存储语义**：只写 R2/S3、不写数据库，也不分配 `assets.key`；响应的 `AssetAddress.key` 是完整逻辑路径 `agent-assets/<mime 大类>/<hash>`，`cdn_address = AGENT_ASSETS_CDN_PREFIX + key`；相同内容且相同 MIME 大类重复上传覆盖同一对象，同大类下不同具体类型（如 `image/png` 与 `image/jpeg`）但相同字节仍共享对象、后写入的 `Content-Type` 生效。
 5. **无清单其它改动**：不新增环境变量 / Secret 键 / schema / IAM 权限（仍沿用 `S3_BUCKET=faary-assets` 与同一组 `agentAssetsR2*` 凭据的 `PutObject`），服务无 workflow 影响。
-6. **调用方无需同轮改动**：当前 `agent-worker` 0.0.58 与 `gateway-site` 0.0.3 都没有调用 `PutAgentImage` / `PutAgentAsset`（worker 的生成代码里可能只带旧契约，升级不升级都无运行时调用），因此 RPC 改名没有受影响的客户端；`agent-assets` 升级后网关 gRPC token 与地址不变。
+6. **调用方**：升级 0.0.9 时 `agent-worker` 0.0.58 与 `gateway-site` 0.0.3 都没有调用 `PutAgentImage` / `PutAgentAsset`；随后 [agent-worker 0.0.59 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md) 通过 activities 的 `put_agent_asset`（入站消息媒体与视频关键帧转存）调用 `PutAgentAsset`，`gateway-site` 0.0.3 仍未调用；`agent-assets` 的 gRPC token 与地址不变。
 7. **CDN 读路径现状不变**：`gateway-site` 0.0.3 的 `/s/<key>` 仍只接受 12 位 base62 并固定读取 `markdown/<key>`，0.0.9 返回的资产 `cdn_address`（`/s/agent-assets/<mime 大类>/<hash>`）**暂不能经 `faary.ai/s/` 渲染**；后续接入调用方时需同步让 CDN/gateway 支持该 key 布局（或调用方改用 presigned URL / key）。
 8. **登记与同步**：[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 更新当前版本行并追加一条历史；`PROJECT_STRUCTURE.md` 的 agent-assets 条款补充 0.0.9 事实；`README.md` 把「图片写入（0.0.8 起）」改为 0.0.9 的 `PutAgentAsset` 说明并更新 Gotenberg 段中的当前镜像版本与 note 链接；清单头注释写清 `PutAgentAsset` 的 key 布局、校验与路由现状。
 
 ## 发布步骤
 
-- 本次只改主镜像 tag，无迁移、无 schema 变更；因为当前无调用方，RPC 改名不影响线上。
+- 本次只改主镜像 tag，无迁移、无 schema 变更；本次升级当时无调用方，RPC 改名不影响线上；随后 worker 0.0.59 起依赖 `PutAgentAsset`，必须先部署 `agent-assets` 0.0.9 并 Ready 再切 worker 0.0.59（见 [0.0.59 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)）。
 - **apply**（人执行）：`./namespaces/faary/apply.sh`；滚动更新后新 Pod 直接 Ready。
 - **验证**（只读 / 人工）：`kubectl -n faary get deploy agent-assets -o jsonpath='{..image}'` 显示 `agent-assets:0.0.9` 且 init 仍 `agent-assets-migration:0.0.5`；Pod Ready；gRPC 健康检查正常。
 - **回滚**：把清单 tag 改回 `0.0.8` 再 apply 即可（无 schema 变化；0.0.8 的 `PutAgentImage` 与 0.0.9 的 `PutAgentAsset` 写入不同 key 前缀，互不影响已有 Markdown 读取）。
@@ -39,7 +39,7 @@ Status: implemented
 - 语义化 key 从 key / CDN 路径即可看出资产 MIME 大类，即使对象被 lifecycle 删除后仍可判断类型；相同内容且同大类天然去重，调用方可复现地址。
 - 0.0.9 与 0.0.8 的 gRPC 服务方法不兼容：若之后有调用方，必须使用与 `agent-assets` 版本匹配的 proto 生成代码（`PutAgentImage` 在 0.0.9 上不可用）。
 - 资产对象不会被自动删除，需要 S3 lifecycle 或后续清理策略；服务端没有资产读取 RPC，调用方依赖 `cdn_address` 或自行按 key 读取对象。
-- 当前 `gateway-site` 还不支持 `/s/agent-assets/<mime 大类>/<hash>`，资产 `cdn_address` 在打通 CDN 路由前不能直接访问；因为还没有调用方，这一缺口暂不影响生产。
+- 当前 `gateway-site` 还不支持 `/s/agent-assets/<mime 大类>/<hash>`，资产 `cdn_address` 在打通 CDN 路由前不能直接访问；worker 0.0.59 起把入站媒体与视频关键帧的 `cdn_address` 交给模型使用，该缺口会影响这些新媒体的读取，需后续补 gateway-site 路由或调整地址交付方式（见 [0.0.59 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)）。
 - 本次未 apply；`faary` 是线上单元，按应用边界由人确认后执行 `./namespaces/faary/apply.sh`。
 
 ## Testing
@@ -56,6 +56,7 @@ Status: implemented
 ## Related
 
 - [0.0.8 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-image.md)：上一版新增 `PutAgentImage`。
+- [agent-worker 0.0.59 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)：worker 0.0.59 起经 activities 的 `put_agent_asset` 调用 `PutAgentAsset`，入站媒体与视频关键帧转存依赖本服务的 0.0.9。
 - [初装 note](2026-12-08-add-faary-agent-assets.md)：服务在 faary 的部署配置、Secret 键与环境变量表。
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：主镜像与迁移镜像的当前 tag 与升级历史。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
