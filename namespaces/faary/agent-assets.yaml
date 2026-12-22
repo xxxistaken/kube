@@ -10,11 +10,15 @@
 # ck_assets_key_format），不是 UUID 的可逆编码。key 同时是 R2 对象名后缀，CDN 侧
 # 可直接按 markdown/<key> 读对象，不解码、不查库、不调用本服务。
 #
-# 读取地址：ReadMarkdown 优先用 address.key；key 为空时把 address.cdn_address
-# 去掉 AGENT_ASSETS_CDN_PREFIX 前缀后的剩余部分当作 key。清单把前缀设为
-# https://faary.ai/s/，服务返回的 cdn_address 就是 `https://faary.ai/s/<资产 key>`；
-# 客户端传 key 或 cdn_address 任一个都能读回，两者都传时 key 优先；key 不是 12 位
-# base62 时返回 InvalidArgument。
+# 读取地址：ReadMarkdown 优先用 address.key；key 为空时先按
+# AGENT_ASSETS_CDN_PREFIX 剥离 address.cdn_address、未匹配再按
+# AGENT_ASSETS_MARKDOWN_PREFIX 剥离 address.markdown_address 得到 key，优先级
+# key > cdn_address > markdown_address。清单把原始内容前缀设为
+# https://assets.faary.ai/、网页渲染前缀设为 https://faary.ai/s/：
+# cdn_address = https://assets.faary.ai/<资产 key>，markdown_address =
+# https://faary.ai/s/<资产 key>。客户端传 key 或任一地址都能读回；前缀都不匹配时
+# 返回 InvalidArgument address.key is required；key 不是 12 位 base62 时返回
+# InvalidArgument。
 #
 # ReadMarkdownRequest.meta_only=true 只返回元数据：完成地址解析、
 # 元数据查询、markdown 类型与过期校验后直接返回，跳过 R2 正文读取，content
@@ -24,13 +28,18 @@
 # R2 对象 agent-assets/<mime 大类>/<hash>（再叠加环境级 S3_PREFIX），请求的
 # mime_type 先经 mime.ParseMediaType 解析校验并取顶层类型作为路径前缀，原始
 # mime_type 作为对象 Content-Type；只写对象存储、不写数据库，也不分配 assets.key。
-# 返回的 address.key 是完整逻辑路径 agent-assets/<mime 大类>/<hash>，cdn_address
-# 为 AGENT_ASSETS_CDN_PREFIX + key。空请求 / 空 content / 空白或非法 mime_type
-# 返回 InvalidArgument，上传失败返回 Internal。0.0.8 的 PutAgentImage 方法名已
-# 移除（方法改名为 PutAgentAsset，与 0.0.8 无滚动兼容；agent-worker 0.0.59 起
-# 经 activities 的 put_agent_asset 调用，入站媒体与视频关键帧转存依赖它）。
+# 返回的 address.key 是完整逻辑路径 agent-assets/<mime 大类>/<hash>；0.0.10 起
+# AssetAddress 拆成原始内容地址 cdn_address（AGENT_ASSETS_CDN_PREFIX + key，即
+# https://assets.faary.ai/agent-assets/<mime 大类>/<hash>）与网页渲染地址
+# markdown_address（AGENT_ASSETS_MARKDOWN_PREFIX + key）。空请求 / 空 content /
+# 空白或非法 mime_type 返回 InvalidArgument，上传失败返回 Internal。0.0.8 的
+# PutAgentImage 方法名已移除（方法改名为 PutAgentAsset，与 0.0.8 无滚动兼容；
+# agent-worker 0.0.59 起经 activities 的 put_agent_asset 调用，入站媒体与视频
+# 关键帧转存依赖它的 cdn_address）。
 # 注意 gateway-site 的 /s/<key> 目前只按 12 位 base62 读 markdown/<key>，
-# 资产的 cdn_address（/s/agent-assets/<mime 大类>/<hash>）暂不能经该路由渲染。
+# 资产 key（agent-assets/<mime 大类>/<hash>）不是 12 位 base62，markdown_address
+# （/s/agent-assets/<mime 大类>/<hash>）暂不能经该路由渲染；原始内容直接走
+# https://assets.faary.ai/。
 #
 # 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
 # command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
@@ -112,7 +121,7 @@ spec:
                 - ALL
       containers:
         - name: agent-assets
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.9
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.10
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc
@@ -137,13 +146,20 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: rdsAgentAssetsUri
-            # 资产对外地址前缀：cdn_address = <归一化前缀><资产 key>。末尾斜杠由
-            # 应用归一化（去尾斜杠再加一个），本值与归一化结果相同。回退按同一
-            # 前缀剥离，换前缀后旧 cdn_address 不再能作为回退输入、需改用 key。
-            # faary.ai/s/ 的路由不在本仓库：website 把 /s/<key> 按 Accept-Language
-            # 307 到 /<locale>/s/<key>，再由该页渲染 Markdown 资产（200）；key 不存在
-            # 或不是 12 位 base62 时 404，key 区分大小写。
+            # 资产地址前缀（0.0.10 起拆成原始内容与网页渲染两个变量；末尾斜杠由
+            # 应用归一化，本值与归一化结果相同）：
+            # - cdn_address = <AGENT_ASSETS_CDN_PREFIX><资产 key>，原始内容地址，
+            #   供 PutAgentAsset 的图片/视频等直接读取对象；回退时按同一前缀剥离。
+            # - markdown_address = <AGENT_ASSETS_MARKDOWN_PREFIX><资产 key>，
+            #   网页渲染地址，供 Markdown 报告分享页使用。
+            # 换前缀后旧地址不再能作为回退输入，需改用 key。
+            # assets.faary.ai 承载原始对象；faary.ai/s/ 的路由不在本仓库：
+            # gateway-site 把 /s/<key> 按 Accept-Language 307 到 /<locale>/s/<key>，
+            # 再由该页从 R2 读 markdown/<key> 渲染（200）；key 不存在或不是 12 位
+            # base62 时 404，key 区分大小写。
             - name: AGENT_ASSETS_CDN_PREFIX
+              value: "https://assets.faary.ai/"
+            - name: AGENT_ASSETS_MARKDOWN_PREFIX
               value: "https://faary.ai/s/"
             # Cloudflare R2（S3 兼容）：服务只读 S3_BUCKET / S3_PREFIX，凭据、区域
             # 与 endpoint 由 AWS SDK 的默认链读取，因此注入下面四项。

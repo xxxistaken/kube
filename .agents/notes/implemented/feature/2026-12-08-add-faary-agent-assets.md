@@ -26,10 +26,11 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 | `AWS_SECRET_ACCESS_KEY` | `secrets/agentAssetsR2AccessKey` |
 | `AWS_DEFAULT_REGION` | `auto`（固定值，R2 的约定） |
 | `AWS_ENDPOINT_URL_S3` | `secrets/agentAssetsR2Endpoint` |
-| `AGENT_ASSETS_CDN_PREFIX` | `https://faary.ai/s/`（固定值，资产对外地址前缀；2026-12-09 前为 `https://gateway.faary.ai/s/`；见 [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md) 与 [CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md)） |
+| `AGENT_ASSETS_CDN_PREFIX` | `https://assets.faary.ai/`（固定值，原始内容地址前缀；0.0.10 起为 `assets.faary.ai`，此前为 `https://faary.ai/s/`，2026-12-09 前为 `https://gateway.faary.ai/s/`；见 [0.0.5 升级 note](2026-12-08-upgrade-faary-agent-assets-cdn-address-fallback.md)、[CDN 前缀切换 note](2026-12-09-switch-faary-agent-assets-cdn-prefix.md) 与 [0.0.10 升级 note](2026-12-22-upgrade-faary-agent-assets-split-address.md)） |
+| `AGENT_ASSETS_MARKDOWN_PREFIX` | `https://faary.ai/s/`（固定值，网页渲染地址前缀；0.0.10 起与 `AGENT_ASSETS_CDN_PREFIX` 拆分，见 [0.0.10 升级 note](2026-12-22-upgrade-faary-agent-assets-split-address.md)） |
 | `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
 
-`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.9）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
+`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.10）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
 4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，放行同命名空间 `faary` 与 `cloudflare` 命名空间 → TCP 50050：前者是命名空间内部的 gRPC 调用方，后者让 Cloudflare Tunnel connector 直接把流量转发到 `agent-assets:50050`。不并入 `services-networkpolicy.yaml`（那份策略的 8000 规则对只有 gRPC 的 agent-assets 没有意义）。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
@@ -82,6 +83,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [0.0.7 升级 note](2026-12-09-upgrade-faary-agent-assets-short-base62-key.md)：对外 key 改为 12 位 base62、`assets.key` uuid → text 的迁移前提与发布顺序。
 - [0.0.8 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-image.md)：新增 `PutAgentImage`（只写 R2 不写数据库，按内容哈希存 `agent-images/<hash>`）。
 - [0.0.9 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md)：`PutAgentImage` 更名为 `PutAgentAsset`，对象 key 改为 `agent-assets/<mime 大类>/<hash>`。
+- [0.0.10 升级 note](2026-12-22-upgrade-faary-agent-assets-split-address.md)：`AssetAddress` 拆出 `markdown_address`，原始内容前缀改为 `https://assets.faary.ai/`，新增 `AGENT_ASSETS_MARKDOWN_PREFIX=https://faary.ai/s/`。
 - [agent-worker 0.0.59 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)：worker 0.0.59 起经 activities 的 `put_agent_asset` 调用 `PutAgentAsset`（入站媒体与视频关键帧转存）。
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
