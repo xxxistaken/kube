@@ -6,8 +6,9 @@
 # 与 media-api 同库（faary_media），用同一镜像里的 migrate 先跑迁移（golang-migrate
 # 的 Postgres 驱动带锁，与 media-api 的 init 并发安全）。config.Load 在 production
 # 强制要求 GRPC_AUTH_TOKEN（即使 worker 不serve gRPC），注入同一键。
-# R2 对象存储配置与 media-api 一致；AI 模型 provider（VLM 打标 / AI 母素材生成）
-# 实际运行在 media-api 的 RunIOAPIWorker 中，worker 不调用外部 AI 模型，不注入 API Key。
+# R2 对象存储用 AWS SDK 默认链风格（S3_BUCKET / AWS_*，与 media-api / tools 一致）。
+# AI 模型 provider（VLM 打标 / AI 母素材生成）实际运行在 media-api 的 RunIOAPIWorker
+# 中，worker 不调用外部 AI 模型，不注入 API Key。
 # /tmp 挂 emptyDir：ffmpeg 中间产物与临时下载都在 /tmp（配合只读根文件系统，
 # 使用 sizeLimit 2Gi 的 emptyDir 覆盖 1080p 拆镜与合成峰值）。
 apiVersion: apps/v1
@@ -62,7 +63,7 @@ spec:
                 - ALL
       containers:
         - name: media-worker-ffmpeg
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media-worker-ffmpeg:0.0.1
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media-worker-ffmpeg:0.0.2
           imagePullPolicy: IfNotPresent
           # 镜像 ENTRYPOINT 即 media-worker-ffmpeg，不覆盖 command。
           env:
@@ -80,27 +81,29 @@ spec:
                   name: secrets
                   key: grpcTokenFaaryMedia
             # 对象存储：R2 桶 faary-assets，凭据与 media-api 一致。
+            # Cloudflare R2（faary-assets 桶，S3 兼容接口，复用 agent-assets 的 agentAssetsR2* 凭据；
+            # 变量名与 tools 对齐，media 代码兼容 AWS SDK 默认链风格）。
             - name: STORAGE_MODE
               value: "r2"
-            - name: R2_ACCESS_KEY_ID
+            - name: S3_BUCKET
+              value: faary-assets
+            - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2KeyId
-            - name: R2_SECRET_ACCESS_KEY
+            - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2AccessKey
-            - name: R2_ENDPOINT
+            - name: AWS_DEFAULT_REGION
+              value: auto
+            - name: AWS_ENDPOINT_URL_S3
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2Endpoint
-            - name: R2_BUCKET
-              value: "faary-assets"
-            - name: R2_REGION
-              value: "auto"
           volumeMounts:
             - name: tmp
               mountPath: /tmp

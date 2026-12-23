@@ -37,9 +37,9 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
   | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
 ```
 
-## `faary/secrets`（59 个键）
+## `faary/secrets`（60 个键）
 
-线上业务的全部凭据，分六组：数据库 11、模型接入 5、gRPC 认证 7、`account` 哈希密钥 1、catalog 服务密钥 2、第三方集成 33。
+线上业务的全部凭据，分六组：数据库 11、模型接入 8、gRPC 认证 7、`account` 哈希密钥 1、catalog 服务密钥 2、第三方集成 33。
 
 ### 数据库（11）
 

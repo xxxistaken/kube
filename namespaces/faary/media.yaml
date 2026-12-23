@@ -96,28 +96,35 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryMedia
-            # 对象存储：R2 桶 faary-assets，凭据与 tools / agent-assets 复用同一对 key。
+            # Cloudflare R2（faary-assets 桶，S3 兼容接口，复用 agent-assets 的 agentAssetsR2* 凭据；
+            # 变量名与 tools 对齐，media 代码兼容 AWS SDK 默认链风格）。
             - name: STORAGE_MODE
               value: "r2"
-            - name: R2_ACCESS_KEY_ID
+            - name: S3_BUCKET
+              value: faary-assets
+            - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2KeyId
-            - name: R2_SECRET_ACCESS_KEY
+            - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2AccessKey
-            - name: R2_ENDPOINT
+            - name: AWS_DEFAULT_REGION
+              value: auto
+            - name: AWS_ENDPOINT_URL_S3
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2Endpoint
-            - name: R2_BUCKET
-              value: "faary-assets"
-            - name: R2_REGION
-              value: "auto"
+            # 拆解临时视频保留策略：拆完不立即焚毁，按 TTL 保留 23h（排查慢拆解时
+            # 可回看中间产物；清扫由 temp_sweeper 按 TTL 兜底）。
+            - name: DISSECT_PURGE_IMMEDIATELY
+              value: "false"
+            - name: DISSECT_TEMP_VIDEO_TTL
+              value: "23h"
             # 模型路由：live 模式，四模态全部显式配置（production 禁 mock_*）。
             # GEMINI_PAID_BILLING_VERIFIED=true 是 VLM 在 production 构建的前提。
             - name: PROVIDER_MODE
@@ -172,6 +179,10 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: mediaVlmProviderApiKey
+            # 模型单价表（micro-USD / 1M tokens、per_second、fixed），覆盖四模态默认
+            # 定价；MEDIA_MODEL_PRICING_JSON 须为合法 JSON 对象（启动时校验）。
+            - name: MEDIA_MODEL_PRICING_JSON
+              value: '{"gemini-omni-1.2-flash":{"input":1500000,"output":12000000,"per_second":70000},"gemini-2.5-flash-image":{"fixed":39000},"gemini-2.5-flash-preview-tts":{"input":500000,"output":10000000,"fixed":2000},"gemini-3.5-flash-lite":{"input":300000,"cached":30000,"output":2500000}}'
           readinessProbe:
             httpGet:
               path: /readyz

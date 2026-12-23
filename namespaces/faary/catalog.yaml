@@ -149,27 +149,29 @@ spec:
                   name: secrets
                   key: grpcTokenFaaryTools
             # 对象存储：R2 桶 faary-assets，凭据与 tools / agent-assets / media 复用。
+            # Cloudflare R2（faary-assets 桶，S3 兼容接口，复用 agent-assets 的 agentAssetsR2* 凭据；
+            # 变量名与 tools 对齐，catalog 代码兼容 AWS SDK 默认链风格）。
             - name: STORAGE_MODE
               value: "r2"
-            - name: R2_ACCESS_KEY_ID
+            - name: S3_BUCKET
+              value: faary-assets
+            - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2KeyId
-            - name: R2_SECRET_ACCESS_KEY
+            - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2AccessKey
-            - name: R2_ENDPOINT
+            - name: AWS_DEFAULT_REGION
+              value: auto
+            - name: AWS_ENDPOINT_URL_S3
               valueFrom:
                 secretKeyRef:
                   name: secrets
                   key: agentAssetsR2Endpoint
-            - name: R2_BUCKET
-              value: "faary-assets"
-            - name: R2_REGION
-              value: "auto"
           readinessProbe:
             httpGet:
               path: /readyz
