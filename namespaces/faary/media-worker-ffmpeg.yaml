@@ -1,0 +1,125 @@
+# media-worker-ffmpeg：faary-media 的纯 CPU 渲染工作进程（消费 executor_pool='cpu_ffmpeg'
+# 的 media_steps 队列：ffmpeg 合成、拆镜、质检拼图、AI 扩池前置），不对外提供服务、
+# 无 Service。镜像 Dockerfile.worker-ffmpeg（debian:trixie-slim + ffmpeg + resvg + Noto
+# 字体，nonroot）。
+#
+# 与 media-api 同库（faary_media），用同一镜像里的 migrate 先跑迁移（golang-migrate
+# 的 Postgres 驱动带锁，与 media-api 的 init 并发安全）。config.Load 在 production
+# 强制要求 GRPC_AUTH_TOKEN（即使 worker 不serve gRPC），注入同一键。
+# R2 对象存储配置与 media-api 一致；AI 模型 provider（VLM 打标 / AI 母素材生成）
+# 实际运行在 media-api 的 RunIOAPIWorker 中，worker 不调用外部 AI 模型，不注入 API Key。
+# /tmp 挂 emptyDir：ffmpeg 中间产物与临时下载都在 /tmp（配合只读根文件系统，
+# 使用 sizeLimit 2Gi 的 emptyDir 覆盖 1080p 拆镜与合成峰值）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-worker-ffmpeg
+  labels:
+    app.kubernetes.io/name: media-worker-ffmpeg
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: worker
+spec:
+  # 渲染是 CPU 密集任务，内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media-worker-ffmpeg
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media-worker-ffmpeg
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: worker
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # 与 media-api 相同的迁移 init（同一镜像、同一库；migrate 锁保证并发安全）。
+        - name: migrate
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media:0.0.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/local/bin/migrate
+            - -direction
+            - up
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryMediaUri
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      containers:
+        - name: media-worker-ffmpeg
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media-worker-ffmpeg:0.0.1
+          imagePullPolicy: IfNotPresent
+          # 镜像 ENTRYPOINT 即 media-worker-ffmpeg，不覆盖 command。
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryMediaUri
+            # config.Load 在 production 强制要求，worker 虽不 serve gRPC 也要注入。
+            - name: GRPC_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryMedia
+            # 对象存储：R2 桶 faary-assets，凭据与 media-api 一致。
+            - name: STORAGE_MODE
+              value: "r2"
+            - name: R2_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2KeyId
+            - name: R2_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2AccessKey
+            - name: R2_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2Endpoint
+            - name: R2_BUCKET
+              value: "faary-assets"
+            - name: R2_REGION
+              value: "auto"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            # ffmpeg 渲染是 CPU 密集任务：给整核请求与 2 核限额，内存覆盖
+            # 1080p 合成与 2×2 质检拼图的峰值。
+            requests:
+              cpu: "1"
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi

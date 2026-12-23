@@ -1,0 +1,226 @@
+# catalog：全局共享供给域权威服务（Go + PostgreSQL；HTTP :8087、gRPC :50057），
+# 含 web/dist 内部运营后台静态托管。镜像自带 ENTRYPOINT（/usr/local/bin/catalog-server），
+# 主容器不覆盖 command。
+# 启动前用同一镜像里的 /usr/local/bin/migrate 跑一次数据库迁移：init 容器用
+# command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryCatalogUri）。
+#
+# 服务端 token：GRPC_AUTH_TOKEN（入站 gRPC，secrets/grpcTokenFaaryCatalog）与
+# ADMIN_TOKEN（/admin/v1/* 与 /ext/v1/*，secrets/catalogAdminToken）。
+# ALLOCATION_TOKEN_SIGNING_SECRET（>= 32 字节，secrets/catalogAllocationSigningSecret）
+# 用于签发 Spec-1B allocation_token。
+#
+# Strict DAG 依赖（启动即 dial，任一失败退出）：
+#   - faary-media gRPC（MediaService / MediaEventService）：media-headless:50056，
+#     token 取 grpcTokenFaaryMedia；MEDIA_HTTP_ADDR 指向常规 Service 的
+#     /internal/v1/ue-costs（UE 成本对账）。
+#   - faary-shortlink gRPC：shortlink-headless:50050，token 取 grpcTokenFaaryShortlink。
+#   - faary-tools gRPC（后台只读）：tools-headless:50050，token 取 grpcTokenFaaryTools。
+#
+# 对象存储：production 强制 STORAGE_MODE=r2，复用 R2 桶 faary-assets
+# （凭据取 agentAssetsR2*，对象 key 走 catalog 自己的前缀）。
+#
+# PUBLIC_CATALOG_UPLOAD_URL 是商家免登供片的公网上传地址：按约定公网经 faary-website
+# 反代 MerchantUploadService，Cloudflare Public Hostname（catalog.faary.ai）与 website
+# 侧反代由人在集群外配置，清单不创建 Ingress。
+#
+# 前提：同命名空间 Secret `secrets`、Aurora 中的 `faary_catalog` 库/用户由人在集群侧
+# 维护，不由本单元创建或回收。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog
+  labels:
+    app.kubernetes.io/name: catalog
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalog
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: api
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
+        # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
+        - name: migrate
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/catalog:0.0.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/local/bin/migrate
+            - -direction
+            - up
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryCatalogUri
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      containers:
+        - name: catalog
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/catalog:0.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8087
+              protocol: TCP
+            - name: grpc
+              containerPort: 50057
+              protocol: TCP
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryCatalogUri
+            - name: HTTP_ADDR
+              value: ":8087"
+            - name: GRPC_ADDR
+              value: ":50057"
+            # 服务端校验入站 gRPC（CatalogService / MerchantUploadService）。
+            - name: GRPC_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryCatalog
+            # /admin/v1/* 与 /ext/v1/* 的 X-Admin-Token 鉴权。
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: catalogAdminToken
+            # Spec-1B allocation_token 签名密钥（production 要求 >= 32 字节）。
+            - name: ALLOCATION_TOKEN_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: catalogAllocationSigningSecret
+            # 公网地址：商家供片上传（经 faary-website 反代，Cloudflare 侧由人配置）。
+            - name: PUBLIC_WEBSITE_URL
+              value: "https://faary.ai"
+            - name: PUBLIC_CATALOG_UPLOAD_URL
+              value: "https://catalog.faary.ai"
+            # Strict DAG 下游依赖：media（事件 Pull + UE 成本对账）。
+            - name: MEDIA_GRPC_ADDR
+              value: "dns:///media-headless:50056"
+            - name: MEDIA_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryMedia
+            - name: MEDIA_HTTP_ADDR
+              value: "http://media:8086"
+            # shortlink（gRPC 客户端）。
+            - name: SHORTLINK_GRPC_ADDR
+              value: "dns:///shortlink-headless:50050"
+            - name: SHORTLINK_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryShortlink
+            # tools（后台只读）。
+            - name: TOOLS_GRPC_ADDR
+              value: "dns:///tools-headless:50050"
+            - name: TOOLS_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryTools
+            # 对象存储：R2 桶 faary-assets，凭据与 tools / agent-assets / media 复用。
+            - name: STORAGE_MODE
+              value: "r2"
+            - name: R2_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2KeyId
+            - name: R2_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2AccessKey
+            - name: R2_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2Endpoint
+            - name: R2_BUCKET
+              value: "faary-assets"
+            - name: R2_REGION
+              value: "auto"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog
+  labels:
+    app.kubernetes.io/name: catalog
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: catalog
+  ports:
+    # HTTP 直接暴露容器端口，与 HTTP_ADDR=:8087 一致（/healthz、/readyz、
+    # /admin/v1/*、/ext/v1/* 与 web/dist 运营后台）。
+    - name: http
+      port: 8087
+      targetPort: http
+      protocol: TCP
+    # gRPC 直接暴露容器端口，与 GRPC_ADDR=:50057 一致（CatalogService 与
+    # MerchantUploadService）。
+    - name: grpc
+      port: 50057
+      targetPort: grpc
+      protocol: TCP

@@ -17,6 +17,13 @@ resources:
   - message.yaml
   - tools.yaml
   - shortlink.yaml
+  # media：统一媒体处理与生成式 AI 路由（media-api：HTTP :8086 + gRPC :50056，
+  # init 容器用同镜像 migrate 跑迁移）；渲染工作进程在 media-worker-ffmpeg.yaml。
+  - media.yaml
+  - media-worker-ffmpeg.yaml
+  # catalog：供给域权威服务（HTTP :8087 + gRPC :50057，含 web/dist 运营后台），
+  # 硬依赖 media / shortlink / tools 的 gRPC（启动即 dial）。
+  - catalog.yaml
   # website：渠道绑定页与 OAuth 回调转发服务（HTTP :8000，无数据库）；官网与
   # /s/<key> 分享页自 2026-12-11 起由下面的 gateway-site 承载。
   - website.yaml
@@ -28,7 +35,7 @@ resources:
   # Postgres、Markdown 正文存 Cloudflare R2；init 容器用 agent-assets-migration 跑迁移。
   - agent-assets.yaml
   # 各服务的 headless Service（clusterIP: None；account / message / tools / shortlink /
-  # agent-assets）：DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡；
+  # agent-assets / media / catalog）：DNS 直接返回每个 Ready Pod 的地址，供 gRPC 客户端做客户端负载均衡；
   # 各服务的常规 ClusterIP Service 保持不变。
   - headless-services.yaml
   # agent-worker 的七个业务 worker：同一镜像、不同 command，共用 ServiceAccount

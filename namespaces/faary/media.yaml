@@ -1,0 +1,228 @@
+# media：统一媒体处理与生成式 AI 路由服务（media-api；HTTP :8086、gRPC :50056）。
+#
+# 镜像自带 ENTRYPOINT（/usr/local/bin/media-api），主容器不覆盖 command。
+# 启动前用同一镜像里的 /usr/local/bin/migrate 跑一次数据库迁移：init 容器用
+# command 覆盖镜像 ENTRYPOINT，只注入 DATABASE_URL（取自 secrets/rdsFaaryMediaUri）。
+#
+# 主容器的 GRPC_AUTH_TOKEN 取自 `secrets/grpcTokenFaaryMedia`，用于校验入站 gRPC
+# 与 /internal/v1/ue-costs（Bearer）。对象存储复用 Cloudflare R2 桶 faary-assets
+# （凭据取 agentAssetsR2*，与 tools / agent-assets / gateway-site 同一桶；media 的对象
+# key 走自己的命名空间 media/...，互不冲突）。
+#
+# 生产强制 PROVIDER_MODE=live（mock_* 在 production 被禁）：四模态 provider 全部显式
+# 配置，API key 各自独立（`secrets/media{Image,Video,Tts,Vlm}ProviderApiKey`）。
+# GEMINI_PAID_BILLING_VERIFIED=true 是启动前提：production 下 VLM provider 只有在该
+# 断言为真时才构建（拆解打标 / 商品图质检依赖它），置真前须确认 GCP 项目已开付费。
+#
+# 前提：同命名空间 Secret `secrets`、Aurora 中的 `faary_media` 库/用户由人在集群侧
+# 维护，不由本单元创建或回收；渲染工作进程在 media-worker-ffmpeg.yaml。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  # 内部测试阶段固定 1 副本；扩容时只改这里。
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+        app.kubernetes.io/part-of: faary
+        app.kubernetes.io/component: api
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
+        # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
+        - name: migrate
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media:0.0.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/local/bin/migrate
+            - -direction
+            - up
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryMediaUri
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      containers:
+        - name: media
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media:0.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8086
+              protocol: TCP
+            - name: grpc
+              containerPort: 50056
+              protocol: TCP
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: rdsFaaryMediaUri
+            - name: HTTP_ADDR
+              value: ":8086"
+            - name: GRPC_ADDR
+              value: ":50056"
+            # 服务端校验入站 gRPC 与 /internal/v1/ue-costs 用的 token。
+            - name: GRPC_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryMedia
+            # 对象存储：R2 桶 faary-assets，凭据与 tools / agent-assets 复用同一对 key。
+            - name: STORAGE_MODE
+              value: "r2"
+            - name: R2_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2KeyId
+            - name: R2_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2AccessKey
+            - name: R2_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: agentAssetsR2Endpoint
+            - name: R2_BUCKET
+              value: "faary-assets"
+            - name: R2_REGION
+              value: "auto"
+            # 模型路由：live 模式，四模态全部显式配置（production 禁 mock_*）。
+            # GEMINI_PAID_BILLING_VERIFIED=true 是 VLM 在 production 构建的前提。
+            - name: PROVIDER_MODE
+              value: "live"
+            - name: GEMINI_PAID_BILLING_VERIFIED
+              value: "true"
+            - name: IMAGE_PROVIDER_DEFAULT
+              value: "gemini_image"
+            - name: IMAGE_PROVIDER_MODEL
+              value: "gemini-2.5-flash-image"
+            - name: IMAGE_PROVIDER_ENDPOINT
+              value: "https://generativelanguage.googleapis.com"
+            - name: IMAGE_PROVIDER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: mediaImageProviderApiKey
+            - name: VIDEO_PROVIDER_DEFAULT
+              value: "gemini_omni_flash"
+            - name: VIDEO_PROVIDER_MODEL
+              value: "gemini-omni-1.2-flash"
+            - name: VIDEO_PROVIDER_ENDPOINT
+              value: "https://generativelanguage.googleapis.com/v1beta/interactions"
+            - name: VIDEO_PROVIDER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: mediaVideoProviderApiKey
+            - name: TTS_PROVIDER_DEFAULT
+              value: "gemini_tts"
+            - name: TTS_PROVIDER_MODEL
+              value: "gemini-2.5-flash-preview-tts"
+            - name: TTS_PROVIDER_VOICE
+              value: "Kore"
+            - name: TTS_PROVIDER_VOICE_MAP
+              value: '{"female_warm":"Aoede","female_energetic":"Zephyr","female_calm":"Kore","male_calm":"Charon","male_energetic":"Puck"}'
+            - name: TTS_PROVIDER_ENDPOINT
+              value: "https://generativelanguage.googleapis.com"
+            - name: TTS_PROVIDER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: mediaTtsProviderApiKey
+            - name: VLM_PROVIDER_DEFAULT
+              value: "gemini_vlm"
+            - name: VLM_PROVIDER_MODEL
+              value: "gemini-3.5-flash-lite"
+            - name: VLM_PROVIDER_ENDPOINT
+              value: "https://generativelanguage.googleapis.com"
+            - name: VLM_PROVIDER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: mediaVlmProviderApiKey
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/part-of: faary
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    # HTTP 直接暴露容器端口，与 HTTP_ADDR=:8086 一致（含 /healthz、/readyz、
+    # /internal/v1/ue-costs）。
+    - name: http
+      port: 8086
+      targetPort: http
+      protocol: TCP
+    # gRPC 直接暴露容器端口，与 GRPC_ADDR=:50056 一致（MediaService 与
+    # MediaEventService；catalog 经 media-headless:50056 消费事件）。
+    - name: grpc
+      port: 50056
+      targetPort: grpc
+      protocol: TCP

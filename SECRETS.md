@@ -37,11 +37,11 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
   | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
 ```
 
-## `faary/secrets`（52 个键）
+## `faary/secrets`（59 个键）
 
-线上业务的全部凭据，分五组：数据库 9、模型接入 4、gRPC 认证 5、`account` 哈希密钥 1、第三方集成 33。
+线上业务的全部凭据，分六组：数据库 11、模型接入 5、gRPC 认证 7、`account` 哈希密钥 1、catalog 服务密钥 2、第三方集成 33。
 
-### 数据库（9）
+### 数据库（11）
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -52,6 +52,8 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `rdsFaaryMessageUri` | 完整连接串，用户与库都是 `faary_message` | 是 | `message` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsFaaryToolsUri` | 完整连接串，用户与库都是 `faary_tools` | 是 | `tools` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsFaaryShortlinkUri` | 完整连接串，用户与库都是 `faary_shortlink` | 是 | `shortlink` 的 init 与主容器 → `DATABASE_URL` |
+| `rdsFaaryMediaUri` | 完整连接串，用户与库都是 `faary_media` | 是 | `media` / `media-worker-ffmpeg` 的 init 与主容器 → `DATABASE_URL` |
+| `rdsFaaryCatalogUri` | 完整连接串，用户与库都是 `faary_catalog` | 是 | `catalog` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsAgentAssetsUri` | 完整连接串，指向库 `agent_assets` | 是 | `agent-assets` 的 init `migrate` → `RDS_AGENT_ASSETS_URI`；主容器 → `AGENT_ASSETS_DATABASE_URL` |
 | `memoryDbPassword` | Amazon MemoryDB 集群 `production` 的 ACL 用户 `faary-app` 的密码（仅密码，用户名固定为 `faary-app`） | 是 | 暂无清单消费方（2026-12-23 登记，等待服务接入） |
 
@@ -61,7 +63,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 - 每个服务一个库、一个登录用户，各服务的迁移不再共用 `schema_migrations`。
 - MemoryDB 集群 `production`（账号 `783037964060`、`us-east-1`、ARN `arn:aws:memorydb:us-east-1:783037964060:cluster/production`）：集群地址 `clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379`，与 EKS 同 VPC，TLS 开启，ACL 为 `faary-memorydb-acl`（用户 `faary-app`）；密码只存在本键里，端点与用户名不在 Secret 中。客户端须用集群模式并通过 TLS 连接并信任 CA。轮换先 `aws memorydb update-user` 改用户密码，再更新本键并重启消费方；详见 [note](.agents/notes/implemented/architecture/2026-12-23-add-faary-memorydb.md)。
 
-### 模型接入（4）
+### 模型接入（8）
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -69,12 +71,16 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `aiBase` | OpenAI 兼容 API 的 base URL，原样传给 SDK 的 `base_url`（通常以 `/v1` 结尾，客户端不补版本段）；只在 `aiClient=openai` 时使用 | 否（标识） | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_BASE` |
 | `aiKey` | 上述 API 的密钥 | 是 | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_KEY` |
 | `aiModel` | 要使用的模型名 | 否 | `agent-worker-dispatcher` / `agent-worker-guest` / `agent-worker-worker` → `AI_MODEL` |
+| `mediaImageProviderApiKey` | `media` 生图（Image）provider API key | 是 | `media` → `IMAGE_PROVIDER_API_KEY` |
+| `mediaVideoProviderApiKey` | `media` 生视频（Video）provider API key | 是 | `media` → `VIDEO_PROVIDER_API_KEY` |
+| `mediaTtsProviderApiKey` | `media` 配音（TTS）provider API key | 是 | `media` → `TTS_PROVIDER_API_KEY` |
+| `mediaVlmProviderApiKey` | `media` 视频理解打标 / 质检（VLM）provider API key | 是 | `media` → `VLM_PROVIDER_API_KEY` |
 
-- 四个键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
+- 四个 `ai*` 键是同一份接入配置：换 provider 时一起改，换模型只改 `aiModel`。
 - 四个键同时注入 dispatcher、guest 与 worker 三个 agent 进程（0.0.10 起 guest 有独立的 `guest` 任务队列与模型客户端；0.0.20 起 worker 有独立的 `worker` 队列）；`aiClient` 的值必须是 `openai` 或 `gemini`（应用侧 `click.Choice`）：键缺失会让对应 Pod 卡在 `CreateContainerConfigError`，值非法会让进程启动即退出。
 - `gemini` 只读 `aiKey` / `aiModel`，忽略 `aiBase`；切回 `openai` 时 `aiBase` 必须有效。`aiBase` 写错（缺版本段、provider 不认的路径）或 `aiModel` 写错会在调用时报 400/404，`aiKey` 错是 401；排查先看注入的变量，不要打印密钥。
 
-### gRPC 认证（5）
+### gRPC 认证（7）
 
 按**被调服务**各一份；服务端校验与调用方出示的是同一个键，轮换时不会错位。
 
@@ -85,10 +91,13 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `grpcTokenFaaryTools` | 调 `tools` 的 gRPC token | 是 | `tools` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` / `agent-bridge` → `TOOLS_SERVICE_TOKEN` |
 | `grpcTokenFaaryShortlink` | 调 `shortlink` 的 gRPC token | 是 | `shortlink` 服务端校验 → `GRPC_AUTH_TOKEN`；`tools` / `website` 客户端 → `SHORTLINK_GRPC_TOKEN` |
 | `grpcTokenAgentAssets` | 调 `agent-assets` 的 gRPC token | 是 | `agent-assets` 服务端校验 → `AGENT_ASSETS_GRPC_TOKEN`；`agent-worker-activities` → `AGENT_ASSETS_SERVICE_TOKEN`（0.0.20 起）；`gateway-site` → `AGENT_ASSETS_GRPC_TOKEN`（2026-12-11 起；预留，镜像里当前没有页面调用 gRPC） |
+| `grpcTokenFaaryMedia` | 调 `media` 的 gRPC token（同时是 `/internal/v1/ue-costs` 的 Bearer） | 是 | `media` / `media-worker-ffmpeg` 服务端校验 → `GRPC_AUTH_TOKEN`；`catalog` 客户端 → `MEDIA_GRPC_TOKEN` |
+| `grpcTokenFaaryCatalog` | 调 `catalog` 的 gRPC token | 是 | `catalog` 服务端校验 → `GRPC_AUTH_TOKEN`（暂无清单内客户端；website 反代 MerchantUploadService 上线后由它消费） |
 
-- 五个 `migrate` init 容器不注入这些 token（只连数据库）。
+- 七个 `migrate` init 容器不注入这些 token（只连数据库）。
 - 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools`、`agent-worker-activities` 与 `agent-bridge`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
 - 轮换 `grpcTokenFaaryShortlink` 要重启 `shortlink`、`tools` 与 `website`；轮换 `grpcTokenAgentAssets` 要重启 `agent-assets` 与调用方 `agent-worker-activities`（0.0.20 起）与 `gateway-site`（2026-12-11 起；它只把 token 注入环境，当前没有调用方代码，轮换不影响线上行为，重启只为与清单保持一致）。
+- 轮换 `grpcTokenFaaryMedia` 要同时重启 `media`、`media-worker-ffmpeg` 与调用方 `catalog`（它同时是 `catalog` → `MEDIA_GRPC_TOKEN` 与 `/internal/v1/ue-costs` 的 Bearer）；轮换 `grpcTokenFaaryCatalog` 要重启 `catalog`（暂无清单内客户端）。
 - `website` 只做客户端：它持有 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` 两个 token（注入为 `ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`），不注入 `grpcTokenFaaryTools`（到 `tools` 走内部 HTTP `http://tools:8000`）；`brain` 尚未上线，清单里也还没有 `grpcTokenFaaryBrain`。
 
 ### `account` 哈希密钥（1）
@@ -97,9 +106,18 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | --- | --- | --- | --- |
 | `faaryAccountCodeHashKey` | `account` 计算验证码等凭据哈希用的密钥，`APP_ENV=production` 下必填 | 是 | `account` → `CODE_HASH_KEY` |
 
+### catalog 服务密钥（2）
+
+| 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
+| --- | --- | --- | --- |
+| `catalogAdminToken` | `catalog` 内部 `/admin/v1/*` 与 `/ext/v1/*` 的 X-Admin-Token，`APP_ENV=production` 下必填 | 是 | `catalog` → `ADMIN_TOKEN` |
+| `catalogAllocationSigningSecret` | 签发 Spec-1B `allocation_token`（`ftk1.` HMAC-SHA256）的签名密钥，`APP_ENV=production` 下要求 >= 32 字节 | 是 | `catalog` → `ALLOCATION_TOKEN_SIGNING_SECRET` |
+
+- 两个键轮换都要重启 `catalog`；`catalogAllocationSigningSecret` 换后会验旧 token 失败，须确认无在途 allocation token 再轮换。
+
 ### 第三方集成（33）
 
-SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Resend 2 个（`account` / `tools` 各 1 个）、Cloudflare R2 4 个（`agent-assets` 的 `agentAssetsR2*` 3 个，加 1 个已无清单消费的 `r2SecretAccessKey`；`tools` / `message` 另复用 `agentAssetsR2*`）、TikTok Shop 3 个（`tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`，加 1 个已无清单消费的 `tiktokShopAppSecret`）、TikTok Business 1 个、OAuth state 签名密钥 1 个、飞书 3 个、Linkup 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。键表中没有清单消费方的键仍计入 52 个登记键，不在本仓库的 `kustomization.yaml` 里引用。
+SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Resend 2 个（`account` / `tools` 各 1 个）、Cloudflare R2 4 个（`agent-assets` 的 `agentAssetsR2*` 3 个，加 1 个已无清单消费的 `r2SecretAccessKey`；`tools` / `message` 另复用 `agentAssetsR2*`）、TikTok Shop 3 个（`tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`，加 1 个已无清单消费的 `tiktokShopAppSecret`）、TikTok Business 1 个、OAuth state 签名密钥 1 个、飞书 3 个、Linkup 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。键表中没有清单消费方的键仍计入 59 个登记键，不在本仓库的 `kustomization.yaml` 里引用。
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -128,9 +146,9 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 | `tiktokShopVideoAppSecret` | TikTok Shop Video 开放平台的 App Secret，与 `TIKTOK_SHOP_VIDEO_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_VIDEO_APP_SECRET` |
 | `tiktokShopCreatorAppSecret` | TikTok Shop Creator 开放平台的 App Secret，与 `TIKTOK_SHOP_CREATOR_APP_KEY` 成对 | 是 | 仅 `tools` → `TIKTOK_SHOP_CREATOR_APP_SECRET` |
 | `tiktokBusinessClientSecret` | TikTok Business 开放平台的 Client Secret，与 `TIKTOK_BUSINESS_CLIENT_ID` 成对 | 是 | 仅 `tools` → `TIKTOK_BUSINESS_CLIENT_SECRET` |
-| `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | `agent-assets` / `gateway-site` / `tools` / `message`（同一套凭据）→ `AWS_ACCESS_KEY_ID` |
-| `agentAssetsR2AccessKey` | `agent-assets` 用的 Cloudflare R2 Secret Access Key | 是 | `agent-assets` / `gateway-site` / `tools` / `message` → `AWS_SECRET_ACCESS_KEY` |
-| `agentAssetsR2Endpoint` | `agent-assets` 用的 R2 S3 兼容 endpoint（`https://<account-id>.r2.cloudflarestorage.com`） | 否（地址） | `agent-assets` / `gateway-site` / `tools` / `message` → `AWS_ENDPOINT_URL_S3` |
+| `agentAssetsR2KeyId` | `agent-assets` 用的 Cloudflare R2 Access Key ID，与下面的 secret 成对 | 否（标识） | `agent-assets` / `gateway-site` / `tools` / `message` / `media` / `media-worker-ffmpeg` / `catalog`（同一套凭据）→ `AWS_ACCESS_KEY_ID` 或 `R2_ACCESS_KEY_ID` |
+| `agentAssetsR2AccessKey` | `agent-assets` 用的 Cloudflare R2 Secret Access Key | 是 | `agent-assets` / `gateway-site` / `tools` / `message` / `media` / `media-worker-ffmpeg` / `catalog` → `AWS_SECRET_ACCESS_KEY` 或 `R2_SECRET_ACCESS_KEY` |
+| `agentAssetsR2Endpoint` | `agent-assets` 用的 R2 S3 兼容 endpoint（`https://<account-id>.r2.cloudflarestorage.com`） | 否（地址） | `agent-assets` / `gateway-site` / `tools` / `message` / `media` / `media-worker-ffmpeg` / `catalog` → `AWS_ENDPOINT_URL_S3` 或 `R2_ENDPOINT` |
 | `oauthStateSigningSecret` | OAuth state 签名密钥，用于防 CSRF 与跨服务校验回调 state | 是 | `tools` / `website` → `OAUTH_STATE_SIGNING_SECRET` |
 | `feishuAppSecret` | 飞书应用 App Secret | 是 | 仅 `message` → `FEISHU_APP_SECRET` |
 | `feishuVerificationToken` | 飞书事件订阅 Verification Token，校验回调来源 | 是 | 仅 `message` → `FEISHU_VERIFICATION_TOKEN` |
@@ -142,7 +160,7 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 - **`FASTMOSS_CACHE_TTL` 不是 Secret**：它是 `tools` 清单里的固定值 `1m`（FastMoss 接口结果的进程内缓存时长），与 `fastmossApiKey` 无关；调低会增加对 FastMoss 的请求量。
 - **必须与平台后台一致**：`whatsAppVerifyToken`、`whatsAppAppSecret`、`instagramAppSecret`、`sendBlueSigningSecret` 以及 `whatsAppPhoneNumberId`、`instagramAppId`、`instagramConfigId`、`instagramRedirectUri`、`tiktokRedirectUri` 差一个斜杠或大小写都会被拒，表现为回调验证失败或签名校验失败、消息进不来。
 - **`tiktokCredentialEncryptionKey` 不能直接换掉**：它加密存储了 TikTok 用户凭据（refresh token 等），替换前必须确认旧数据能解密，否则用户要重新授权。
-- **R2：一套在用凭据加一个遗留键**：`agentAssetsR2*` 是 `agent-assets` 的（三个键都取 Secret，region 固定写 `auto`，bucket `faary-assets`）；2026-12-11 起 `gateway-site`、2026-12-13 起 `tools`、2026-12-15 起 `message` 复用同一套凭据（`tools` / `message` 的 `AWS_*` 也是这三个键）。四个消费方一起轮换、一起重启，不要把旧 `r2*` 凭据互相拷贝；旧的 `r2SecretAccessKey` 配合已从 `tools` 删除的明文 `R2_ACCESS_KEY_ID` 自 2026-12-14 起无清单消费，集群侧确认不需要后可清理。`gateway-site` **只读**指应用只调用 `GetObject`，凭据本身的权限与 `agent-assets` 相同（可写）；需要真正最小权限时要另签发只读 R2 token。
+- **R2：一套在用凭据加一个遗留键**：`agentAssetsR2*` 是 `agent-assets` 的（三个键都取 Secret，region 固定写 `auto`，bucket `faary-assets`）；2026-12-11 起 `gateway-site`、2026-12-13 起 `tools`、2026-12-15 起 `message`、2026-12-23 起 `media` / `media-worker-ffmpeg` / `catalog` 复用同一套凭据（`tools` / `message` 的 `AWS_*`、`media` / `catalog` 的 `R2_*` 都是这三个键；media 的对象 key 走 `media/...` 前缀、catalog 走素材前缀，同桶互不冲突）。七个消费方一起轮换、一起重启，不要把旧 `r2*` 凭据互相拷贝；旧的 `r2SecretAccessKey` 配合已从 `tools` 删除的明文 `R2_ACCESS_KEY_ID` 自 2026-12-14 起无清单消费，集群侧确认不需要后可清理。`gateway-site` **只读**指应用只调用 `GetObject`，凭据本身的权限与 `agent-assets` 相同（可写）；需要真正最小权限时要另签发只读 R2 token。
 
 ### 清单侧写法
 
@@ -212,11 +230,12 @@ env:
 | 2026-12-15 | `faary/secrets` | 无新增键；`agentAssetsR2*` 消费方新增 `message` | `message` 通过 S3 兼容接口读写 `faary-assets` bucket | `d9b8550`，见 [note](.agents/notes/implemented/feature/2026-12-15-add-faary-message-agent-assets-r2.md) |
 | 2026-12-16 | `faary/secrets` | 新增 `linkupApiKey` | `tools` 接入 Linkup 搜索服务（注入 `LINKUP_API_KEY`） | `d8144a1`，见 [note](.agents/notes/implemented/feature/2026-12-16-add-faary-tools-linkup.md) |
 | 2026-12-23 | `faary/secrets` | 新增 `memoryDbPassword` | 线上 MemoryDB 集群 `production` 的 ACL 用户 `faary-app` 的密码（端点 `clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379`）；暂未接入清单 | 见 [note](.agents/notes/implemented/architecture/2026-12-23-add-faary-memorydb.md) |
+| 2026-12-23 | `faary/secrets` | 新增 `rdsFaaryMediaUri` / `rdsFaaryCatalogUri` / `grpcTokenFaaryMedia` / `grpcTokenFaaryCatalog` / `mediaImageProviderApiKey` / `mediaVideoProviderApiKey` / `mediaTtsProviderApiKey` / `mediaVlmProviderApiKey` / `catalogAdminToken` / `catalogAllocationSigningSecret`；`agentAssetsR2*` 消费方新增 `media` / `media-worker-ffmpeg` / `catalog` | `media`（库 `faary_media`）与 `catalog`（库 `faary_catalog`）入库：数据库 URI、入站 gRPC token、media 四模态各自独立的 provider API key、catalog 后台 Admin token 与 allocation_token 签名密钥；R2 `faary-assets` 桶凭据复用 | 见 [note](.agents/notes/implemented/feature/2026-12-23-add-faary-media-and-catalog.md) |
 
 ## 轮换与排障
 
 - **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
-- **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；`agentAssetsR2KeyId` 与 `agentAssetsR2AccessKey` 成对（四个消费方 `agent-assets` / `gateway-site` / `tools` / `message` 一起重启）；`oauthStateSigningSecret` 同时影响 `tools` 与 `website`；各业务 URI 各自独立轮换。
+- **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；`agentAssetsR2KeyId` 与 `agentAssetsR2AccessKey` 成对（七个消费方 `agent-assets` / `gateway-site` / `tools` / `message` / `media` / `media-worker-ffmpeg` / `catalog` 一起重启）；`oauthStateSigningSecret` 同时影响 `tools` 与 `website`；各业务 URI 各自独立轮换。
 - **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
-- **确认键数**：`faary/secrets` 登记 52 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **确认键数**：`faary/secrets` 登记 62 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
 - **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。
