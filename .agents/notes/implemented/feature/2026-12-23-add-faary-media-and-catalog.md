@@ -26,6 +26,7 @@ Owner: faary
 4. **Secret 新键**（值由人在集群侧维护，见 [`SECRETS.md`](../../../../SECRETS.md)）：`rdsFaaryMediaUri`、`rdsFaaryCatalogUri`、`grpcTokenFaaryMedia`、`grpcTokenFaaryCatalog`、`mediaProviderApiKey`、`catalogAdminToken`（`ADMIN_TOKEN`）、`catalogAllocationSigningSecret`（`ALLOCATION_TOKEN_SIGNING_SECRET`，>= 32 字节）。
 5. **PUBLIC_CATALOG_UPLOAD_URL=https://catalog.faary.ai`**：商家免登供片按 catalog 仓库约定公网经 `faary-website` 反代 `MerchantUploadService`；Cloudflare Public Hostname 与 website 侧反代代码**尚未配置**，属集群外前置条件（ apply 不阻塞服务启动，只影响供片链接可用性）。
 6. **headless Service**：`headless-services.yaml` 新增 `media-headless`（8086/50056）与 `catalog-headless`（8087/50057）。
+7. **tools 对接（2026-12-23 同批）**：`tools` 注入 `MEDIA_GRPC_ADDR=dns:///media-headless:50056` + `MEDIA_GRPC_TOKEN`（启用 `render_shoppable_video` / `resume_shoppable_video` / `create_image`）与 `ALLOCATION_TOKEN_VERIFY_KEYS_JSON`（新 Secret 键 `catalogAllocationVerifyKeysJson`，校验 catalog 签发的 `ftk1.` allocation_token）；方向为 tools → media / catalog（tools 调 media，`render_shoppable_video` 验 catalog 签发的令牌），无反向调用。
 7. **镜像 tag 按 0.0.1 写入**（`faary/media:0.0.1`、`faary/media-worker-ffmpeg:0.0.1`、`faary/catalog:0.0.1`），镜像**尚未构建推送 ECR**——apply 前置条件。
 
 ## 验证

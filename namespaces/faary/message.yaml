@@ -38,7 +38,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.15
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.16
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -63,7 +63,7 @@ spec:
                 - ALL
       containers:
         - name: message
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.15
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/message:0.0.16
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -170,6 +170,18 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: feishuEncryptKey
+            # Amazon MemoryDB 集群 production（集群模式，TLS 开启；ACL 用户 faary-app
+            # 的密码取 memoryDbPassword，端点与用户名明文固定）。入站限流
+            # INBOUND_RATE_LIMIT_ENABLED 默认 true，production 下 REDIS_ADDR 必填。
+            - name: REDIS_ADDR
+              value: "clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: memoryDbPassword
+            - name: REDIS_TLS_ENABLED
+              value: "true"
             # Cloudflare R2（faary-assets 桶，S3 兼容接口，复用 agent-assets 的 agentAssetsR2* 凭据）
             - name: S3_BUCKET
               value: faary-assets

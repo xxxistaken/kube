@@ -34,7 +34,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.18
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.19
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -59,7 +59,7 @@ spec:
                 - ALL
       containers:
         - name: tools
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.18
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/tools:0.0.19
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -222,6 +222,43 @@ spec:
                   key: smtpPassword
             - name: EMAIL_FROM
               value: "Faary AI <support@faary.ai>"
+            # Amazon MemoryDB 集群 production（集群模式，TLS 开启；ACL 用户 faary-app
+            # 的密码取 memoryDbPassword，端点与用户名明文固定）。REDIS_ADDR 在 production
+            # 必填；RATE_LIMIT_REDIS_* 未单独配置时回退到这组 REDIS_* 变量（限流与
+            # FastMoss / WebSearch L2 缓存共用同一集群）。
+            - name: REDIS_ADDR
+              value: "clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: memoryDbPassword
+            - name: REDIS_TLS_ENABLED
+              value: "true"
+            # 对接 faary-media（启用 render_shoppable_video / resume_shoppable_video /
+            # create_image；MEDIA_GRPC_TOKEN 同时用于 /internal 调用的 Bearer 鉴权）。
+            - name: MEDIA_GRPC_ADDR
+              value: "dns:///media-headless:50056"
+            - name: MEDIA_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryMedia
+            # 对接 catalog 的 allocation_token 验签（render_shoppable_video 校验
+            # catalog 签发的 ftk1. 令牌），公钥集 JSON 取 Secret。
+            - name: ALLOCATION_TOKEN_VERIFY_KEYS_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: catalogAllocationVerifyKeysJson
+            # Monid 网页回退后端：webpage 抓取回退走 Monid，密钥取 Secret。
+            - name: WEBPAGE_FALLBACK_BACKEND
+              value: "monid"
+            - name: MONID_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: monidApiKey
             # Cloudflare R2（faary-assets 桶，S3 兼容接口，复用 agent-assets 的 agentAssetsR2* 凭据）
             - name: S3_BUCKET
               value: faary-assets

@@ -24,6 +24,6 @@ faary 线上新建了 Amazon MemoryDB 集群 `production`。仓库此前没有�
 ## Consequences
 
 - EKS Pod 可通过 VPC 内路由访问集群；Pod 若通过 SecurityGroupPolicy 绑定其他安全组，需同步在 `sg-0affd4e03bc980740` 上放行 6379。
-- 消费方必须使用 TLS、信任 Amazon Trust Services CA（精简镜像需自备 CA bundle）、从 `faary/secrets` 注入 `memoryDbPassword`；目前没有任何 Deployment 引用该键。
+- 消费方必须使用 TLS、信任 Amazon Trust Services CA（精简镜像需自备 CA bundle）、从 `faary/secrets` 注入 `memoryDbPassword`；消费方：`tools`（`REDIS_ADDR` / `REDIS_PASSWORD` / `REDIS_TLS_ENABLED`，2026-12-23 接入，限流与 L2 缓存共用该集群；`RATE_LIMIT_REDIS_*` 未配置时回退到 `REDIS_*`）与 `message`（同一组 `REDIS_*`，入站限流 `INBOUND_RATE_LIMIT_ENABLED` 默认 true、production 下 `REDIS_ADDR` 必填）。
 - 轮换密码需先用 `aws memorydb update-user` 更新用户密码，再更新 Secret 并重启消费方。
 - 集群当前为 SingleAZ，AZ 或主节点故障时无副本自动切换；该风险在加副本前持续存在。
