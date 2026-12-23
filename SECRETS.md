@@ -130,9 +130,6 @@ SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、
 | `whatsAppPhoneNumberId` | WhatsApp Cloud API 的 phone number ID，发消息的路径参数 | 否 | 同上 → `WHATSAPP_PHONE_NUMBER_ID` |
 | `whatsAppAppSecret` | Meta App Secret，校验 webhook 的 `X-Hub-Signature-256` | 是 | 同上 → `WHATSAPP_APP_SECRET` |
 | `whatsAppVerifyToken` | webhook 回调 URL 验证 token，与 `hub.verify_token` 比对 | 是 | 同上 → `WHATSAPP_VERIFY_TOKEN` |
-| `tiktokClientKey` | TikTok 开放平台的 client key | 否（标识） | 仅 `tools` → `TIKTOK_CLIENT_KEY` |
-| `tiktokClientSecret` | TikTok 开放平台的 client secret | 是 | 仅 `tools` → `TIKTOK_CLIENT_SECRET` |
-| `tiktokRedirectUri` | TikTok OAuth 回调地址，必须与开发者后台登记的完全一致 | 否 | 仅 `tools` → `TIKTOK_REDIRECT_URI` |
 | `tiktokCredentialEncryptionKey` | 加密存储 TikTok 用户凭据（refresh token 等）用的密钥 | 是 | 仅 `tools` → `CREDENTIAL_ENCRYPTION_KEY` |
 | `instagramAppId` | Meta App ID（Instagram 登录/嵌入用的 App），与 App Secret 成对 | 否（标识） | 仅 `tools` → `INSTAGRAM_APP_ID` |
 | `instagramAppSecret` | Meta/Instagram App Secret，校验 webhook 签名 | 是 | 仅 `tools` → `INSTAGRAM_APP_SECRET` |

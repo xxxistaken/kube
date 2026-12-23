@@ -136,21 +136,6 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: whatsAppVerifyToken
-            - name: TIKTOK_CLIENT_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: secrets
-                  key: tiktokClientKey
-            - name: TIKTOK_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: secrets
-                  key: tiktokClientSecret
-            - name: TIKTOK_REDIRECT_URI
-              valueFrom:
-                secretKeyRef:
-                  name: secrets
-                  key: tiktokRedirectUri
             - name: CREDENTIAL_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:

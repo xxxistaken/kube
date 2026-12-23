@@ -50,7 +50,7 @@ Status: implemented
 | `SENDBLUE_API_KEY_ID` / `SENDBLUE_API_SECRET_KEY` / `SENDBLUE_FROM_NUMBER` / `SENDBLUE_SIGNING_SECRET` | `secrets/sendBlueApiKeyId` / `sendBlueApiKeySecret` / `sendBlueFromNumber` / `sendBlueSigningSecret` |
 | `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN` | `secrets/whatsAppToken` / `whatsAppPhoneNumberId` / `whatsAppAppSecret` / `whatsAppVerifyToken` |
 
-`tools` 额外注入 8 项 TikTok / Instagram 配置：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY` / `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。
+`tools` 额外注入 8 项 TikTok / Instagram 配置：`TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_REDIRECT_URI` / `CREDENTIAL_ENCRYPTION_KEY` / `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` / `INSTAGRAM_REDIRECT_URI` / `INSTAGRAM_CONFIG_ID`，分别引用 `secrets/tiktokClientKey` / `tiktokClientSecret` / `tiktokRedirectUri` / `tiktokCredentialEncryptionKey` / `instagramAppId` / `instagramAppSecret` / `instagramRedirectUri` / `instagramConfigId`。注：前三项 TikTok Developer 授权配置已于 2026-12-23 移除（见 [remove-tools-tiktok-developer-oauth-env](../../simplification/2026-12-23-remove-tools-tiktok-developer-oauth-env.md)），现注入 5 项。
 
 2026-12-04 起 `tools` 另注入 FastMoss 接入：`FASTMOSS_API_KEY` 引用 `secrets/fastmossApiKey`（FastMoss 开放平台，TikTok 电商数据），`FASTMOSS_CACHE_TTL=1m` 为清单固定值，表示接口结果的进程内缓存时长；同轮 `message` 新增 `DEV_RESET_COMMAND_ENABLED=true`。见 [服务镜像与 FastMoss / dev-reset note](2026-12-04-bump-faary-services-fastmoss-dev-reset.md)。
 
