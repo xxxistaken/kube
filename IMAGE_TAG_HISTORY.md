@@ -19,7 +19,7 @@
 | `faary` | `media` | init `migrate` + 主容器 | `faary/media` | `0.0.1` | 两处是同一镜像，必须一起改；2026-12-23 首次入库（media-api；渲染工作进程是独立的 `faary/media-worker-ffmpeg` 镜像线） |
 | `faary` | `media-worker-ffmpeg` | 主容器 | `faary/media-worker-ffmpeg` | `0.0.2` | 2026-12-23 由 0.0.1 升来；不带 migrate init（用 `faary/media` 镜像的 init 跑同一库迁移） |
 | `faary` | `catalog` | init `migrate` + 主容器 | `faary/catalog` | `0.0.1` | 两处是同一镜像，必须一起改；2026-12-23 首次入库 |
-| `faary` | `shortlink` | init `migrate` + 主容器 | `faary/shortlink` | `0.0.3` | 两处是同一镜像，必须一起改；短链服务（HTTP `:8000` + gRPC `:50050`，库 `faary_shortlink`）；2026-12-15 由 0.0.2 升来 |
+| `faary` | `shortlink` | init `migrate` + 主容器 | `faary/shortlink` | `0.0.4` | 两处是同一镜像，必须一起改；短链服务（HTTP `:8000` + gRPC `:50050`，库 `faary_shortlink`）；2026-12-23 由 0.0.3 升来 |
 | `faary` | `website` | 主容器 | `faary/website` | `0.0.15` | 渠道绑定页 / OAuth 回调转发，只暴露 HTTP `:8000`，无数据库；2026-12-22 由 0.0.14 升来。官网首页自 2026-12-11 起由 `gateway-site` 承载 |
 | `faary` | `gateway-site` | 主容器 | `faary/gateway-site` | `0.0.3` | 产品官网 `faary.ai` 与分享报告页（vinext / Next.js standalone，HTTP `:3000`）；2026-12-11 从 Cloudflare Worker 迁到 EKS，首次入库；分享页读取 R2 `markdown/<key>`（凭据复用 `agentAssetsR2*`，应用只调用 `GetObject`，凭据权限与 `agent-assets` 相同），无数据库；`AGENT_ASSETS_SERVICE` / `AGENT_ASSETS_GRPC_TOKEN` 为预留，镜像里当前没有页面调用 gRPC；0.0.2 更新法律页为 2026-12-09 版（Gmail 只读接入披露），0.0.3 再更新为 2026-12-14 版（网站/聊天账号注册与管理、TikTok Shop 创作者接入与审批后发布披露） |
 | `faary` | `agent-assets` | init `migrate` | `faary/agent-assets-migration` | `0.0.5` | golang-migrate v4.20.1（ENTRYPOINT 为 `migrate -path /migrations`），只在这个 Deployment 的 init 容器；与主镜像各自一条版本线；0.0.2 把迁移文件从 `1-init.*` 改为 `1_init.*`（golang-migrate 只识别 `_` 分隔的 `{version}_{title}.up|down.sql`，连字符文件名会被忽略）；0.0.3 新增 `2_markdown_s3_only`（存量 Markdown 有内联正文时失败、删除 `content_s3_key`、增加 `ck_assets_content_by_type`）；0.0.5 新增 `3_short_asset_key`（`assets.key` 由 `uuid` 改 `text`、删除 `uuid_generate_v4()` 默认值、加 `ck_assets_key_format`，**要求 `assets` 表为空**） |
@@ -215,6 +215,8 @@
 | 2026-12-22 | `faary` | `faary/account` | `0.0.8` | `0.0.9` | 未记录（用户要求升级到 `0.0.9`） | 本次变更 |
 | 2026-12-22 | `faary` | `faary/website` | `0.0.14` | `0.0.15` | 未记录（用户要求升级到 `0.0.15`） | 本次变更 |
 | 2026-12-23 | `faary` | `faary/agent-worker` | `0.0.61` | `0.0.62` | 上游 3 个提交（`1022c64` persist all context messages to stabilize prompt prefix、`3093d78` clarify (!trigger) only applies to the current round、`6616e74` persist messages injected by CustomMessageInjectionMiddleware）：dispatcher / guest / worker 统一使用 `AgentWorkflow.create_memory_history_provider()` / `create_compaction_provider()`，`store_context_from` 显式包含 `GuestContext` / `TemporalContext` / `MemoryCardContext` / `TimeAwarenessContext` 四个来源，保存的 context 消息按 provider 顺序追加在历史末尾以稳定 prompt 前缀；`CustomMessageInjectionMiddleware` 把注入的 pending 消息放进 response transcript（非流式 prepend 到 `ChatResponse.messages`，流式在对应 updates 前产出 user update），这些消息也会进入持久化历史；`temporal_instructions.md` 明确历史里的 `(!trigger)` 只是已处理记录、只有当前轮消息里出现才算待处理 trigger（工具可用性不变）；七份 Deployment 一起升，无新环境变量 / Secret / IAM，migration 仍 `0.0.8`，无新 workflow 命令、在途 workflow 无需 drain，回滚只需换回 `0.0.61`（session state 中已保存的额外 context 消息会保留），见 [0.0.62 note](.agents/notes/implemented/feature/2026-12-23-upgrade-faary-agent-worker-0.0.62.md) |
+
+| 2026-12-23 | `faary` | `faary/shortlink` | `0.0.3` | `0.0.4` | 未记录（用户要求升级到 `0.0.4`） | 本次变更 |
 
 ## 记录规则
 
