@@ -8,13 +8,13 @@ Secret 的值只存在于集群：仓库、文档、日志与 Issue 都不保存
 
 | 命名空间 | Secret | 键数 | 维护方（非本 repo） | 值的来源 |
 | --- | --- | --- | --- | --- |
-| `faary` | `secrets` | 51 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、模型 provider、各第三方平台后台 |
+| `faary` | `secrets` | 52 | 人，在集群侧用 `kubectl` 写入 | Aurora（数据库）、MemoryDB、模型 provider、各第三方平台后台 |
 | `cloudflare` | `secrets` | 1 | 人，在集群侧写入 | Cloudflare Zero Trust 控制台生成 |
 | `development` | `secrets` | 2 | 人，在本地开发集群写入 | 本地开发自行决定 |
 
 三个 Secret 都不出现在 `kustomization.yaml` 里：`apply.sh` 不创建、不更新、不删除它们，它们也不在 `prune_allowlist` 里，`--list-prune` 不会报告它们。
 
-`faary` 的 51 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
+`faary` 的 52 个键是本仓库**登记**的数量；集群里的 Secret 可能还有未登记的键，以 `kubectl` 列出的实际键为准（见下方命令）。
 
 ## 通用约定
 
@@ -37,11 +37,11 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
   | base64 -d | sed -E 's#^(postgres(ql)?://).*@#\1<redacted>@#'
 ```
 
-## `faary/secrets`（51 个键）
+## `faary/secrets`（52 个键）
 
-线上业务的全部凭据，分五组：数据库 8、模型接入 4、gRPC 认证 5、`account` 哈希密钥 1、第三方集成 33。
+线上业务的全部凭据，分五组：数据库 9、模型接入 4、gRPC 认证 5、`account` 哈希密钥 1、第三方集成 33。
 
-### 数据库（8）
+### 数据库（9）
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -53,11 +53,13 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `rdsFaaryToolsUri` | 完整连接串，用户与库都是 `faary_tools` | 是 | `tools` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsFaaryShortlinkUri` | 完整连接串，用户与库都是 `faary_shortlink` | 是 | `shortlink` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsAgentAssetsUri` | 完整连接串，指向库 `agent_assets` | 是 | `agent-assets` 的 init `migrate` → `RDS_AGENT_ASSETS_URI`；主容器 → `AGENT_ASSETS_DATABASE_URL` |
+| `memoryDbPassword` | Amazon MemoryDB 集群 `production` 的 ACL 用户 `faary-app` 的密码（仅密码，用户名固定为 `faary-app`） | 是 | 暂无清单消费方（2026-12-23 登记，等待服务接入） |
 
 - **host 必须是集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`，不能是实例 endpoint（`prod-1-instance-1.…`）：故障切换后实例 endpoint 会变成 reader，写入失败。
 - 密码含 `@`、`:`、`/`、`#`、`?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
 - `rdsAgentWorkerUri` 内嵌的密码与 `rdsAgentWorkerPassword` 是同一密码的两种表示，轮换时必须一起更新；各业务 URI 各自独立轮换。
 - 每个服务一个库、一个登录用户，各服务的迁移不再共用 `schema_migrations`。
+- MemoryDB 集群 `production`（账号 `783037964060`、`us-east-1`、ARN `arn:aws:memorydb:us-east-1:783037964060:cluster/production`）：集群地址 `clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379`，与 EKS 同 VPC，TLS 开启，ACL 为 `faary-memorydb-acl`（用户 `faary-app`）；密码只存在本键里，端点与用户名不在 Secret 中。客户端须用集群模式并通过 TLS 连接并信任 CA。轮换先 `aws memorydb update-user` 改用户密码，再更新本键并重启消费方；详见 [note](.agents/notes/implemented/architecture/2026-12-23-add-faary-memorydb.md)。
 
 ### 模型接入（4）
 
@@ -97,7 +99,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 
 ### 第三方集成（33）
 
-SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Resend 2 个（`account` / `tools` 各 1 个）、Cloudflare R2 4 个（`agent-assets` 的 `agentAssetsR2*` 3 个，加 1 个已无清单消费的 `r2SecretAccessKey`；`tools` / `message` 另复用 `agentAssetsR2*`）、TikTok Shop 3 个（`tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`，加 1 个已无清单消费的 `tiktokShopAppSecret`）、TikTok Business 1 个、OAuth state 签名密钥 1 个、飞书 3 个、Linkup 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。键表中没有清单消费方的键仍计入 51 个登记键，不在本仓库的 `kustomization.yaml` 里引用。
+SendBlue / WhatsApp / TikTok / Instagram 各 4 个键，另有 FastMoss 1 个、SMTP 1 个、Resend 2 个（`account` / `tools` 各 1 个）、Cloudflare R2 4 个（`agent-assets` 的 `agentAssetsR2*` 3 个，加 1 个已无清单消费的 `r2SecretAccessKey`；`tools` / `message` 另复用 `agentAssetsR2*`）、TikTok Shop 3 个（`tiktokShopVideoAppSecret` / `tiktokShopCreatorAppSecret`，加 1 个已无清单消费的 `tiktokShopAppSecret`）、TikTok Business 1 个、OAuth state 签名密钥 1 个、飞书 3 个、Linkup 1 个。本仓库只登记键名与用途、**不做连通性/取值校验**；用途按键名与各平台公开 API 约定推断，以应用实际读取方式为准。键表中没有清单消费方的键仍计入 52 个登记键，不在本仓库的 `kustomization.yaml` 里引用。
 
 | 键 | 含义 | 凭据 | 消费方 → 注入的变量 |
 | --- | --- | --- | --- |
@@ -209,11 +211,12 @@ env:
 | 2026-12-14 | `faary/secrets` | 无新增/删除键；`tools` 移除旧 `R2_*` 配置，`r2SecretAccessKey` 不再被清单消费，`agentAssetsR2*` 消费方新增 `tools` | `tools` 改读写 `faary-assets` bucket（S3 兼容接口） | `776afd0`、`b0c5762`，见 [note](.agents/notes/implemented/feature/2026-12-14-add-faary-tools-agent-assets-r2.md) |
 | 2026-12-15 | `faary/secrets` | 无新增键；`agentAssetsR2*` 消费方新增 `message` | `message` 通过 S3 兼容接口读写 `faary-assets` bucket | `d9b8550`，见 [note](.agents/notes/implemented/feature/2026-12-15-add-faary-message-agent-assets-r2.md) |
 | 2026-12-16 | `faary/secrets` | 新增 `linkupApiKey` | `tools` 接入 Linkup 搜索服务（注入 `LINKUP_API_KEY`） | `d8144a1`，见 [note](.agents/notes/implemented/feature/2026-12-16-add-faary-tools-linkup.md) |
+| 2026-12-23 | `faary/secrets` | 新增 `memoryDbPassword` | 线上 MemoryDB 集群 `production` 的 ACL 用户 `faary-app` 的密码（端点 `clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379`）；暂未接入清单 | 见 [note](.agents/notes/implemented/architecture/2026-12-23-add-faary-memorydb.md) |
 
 ## 轮换与排障
 
 - **顺序**：先在来源侧（Aurora / provider / 平台后台）生成新值，再更新 Secret，最后重启所有消费方。gRPC token 的服务端与客户端共用同一个键，必须一起重启，否则中间态会 `Unauthenticated`。
 - **成对更新**：`rdsAgentWorkerUri` 与 `rdsAgentWorkerPassword` 必须同时改；`agentAssetsR2KeyId` 与 `agentAssetsR2AccessKey` 成对（四个消费方 `agent-assets` / `gateway-site` / `tools` / `message` 一起重启）；`oauthStateSigningSecret` 同时影响 `tools` 与 `website`；各业务 URI 各自独立轮换。
 - **先核对键名与形状**：401/403、`password authentication failed`、URI 解析失败、回调验证失败，多数是键名拼错、值带换行、host 用了实例 endpoint、或与平台后台不一致。核对时不要打印值。
-- **确认键数**：`faary/secrets` 登记 51 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
+- **确认键数**：`faary/secrets` 登记 52 个、`cloudflare/secrets` 1 个、`development/secrets` 2 个；对不上时先查是否有未登记的新键，再把本文件补上。
 - **不要 `kubectl describe secret` 后贴到 Issue**：它虽然只显示字节数，但同一条命令稍改参数就会打印明文；排查只贴键名。

@@ -91,7 +91,7 @@ chart 的 schema Job 是 `pre-install` hook，会先建表再起 server；等 Jo
 
 ### `faary` 的 Secret `secrets` 与业务容器
 
-`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（51 个键：数据库 8、模型接入 4、gRPC 认证 5、`account` 哈希密钥 1、第三方集成 33）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
+`faary` 命名空间的凭据都来自同命名空间里**由人在集群侧维护**的 Secret `secrets`（52 个键：数据库 9、模型接入 4、gRPC 认证 5、`account` 哈希密钥 1、第三方集成 33）。它不经 kustomize，不由 `apply.sh` 创建或回收，也不在 `prune_allowlist` 里；本仓库不保存任何键的值。**键名、含义、消费方（哪个工作负载注入成哪个环境变量）、轮换方式与变更历史统一记在 [`SECRETS.md`](SECRETS.md)**；本节只保留清单侧的通用约定。
 
 - **每个服务连自己的库时直接用对应的 URI 键**，不要再拿 host + 密码拼；`agent-worker-activities` 的应用侧仍读拆开的 `DB_*` 变量（`DB_HOST` 用明文 writer endpoint、`DB_PASSWORD` 取 `rdsAgentWorkerPassword`），init 迁移用 `rdsAgentWorkerUri`。逐键映射见 [`SECRETS.md`](SECRETS.md)。
 - **URI 的 host 必须是集群 writer endpoint**（`prod-1.cluster-…`），不是实例 endpoint `prod-1-instance-1.…`：故障切换后实例 endpoint 会变成 reader，写入失败。与 Temporal 的两个 `connectAddr` 同一规则。
