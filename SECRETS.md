@@ -55,7 +55,7 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `rdsFaaryMediaUri` | 完整连接串，用户与库都是 `faary_media` | 是 | `media` / `media-worker-ffmpeg` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsFaaryCatalogUri` | 完整连接串，用户与库都是 `faary_catalog` | 是 | `catalog` 的 init 与主容器 → `DATABASE_URL` |
 | `rdsAgentAssetsUri` | 完整连接串，指向库 `agent_assets` | 是 | `agent-assets` 的 init `migrate` → `RDS_AGENT_ASSETS_URI`；主容器 → `AGENT_ASSETS_DATABASE_URL` |
-| `memoryDbPassword` | Amazon MemoryDB 集群 `production` 的 ACL 用户 `faary-app` 的密码（仅密码，用户名固定为 `faary-app`） | 是 | `tools` / `message` → `REDIS_PASSWORD`（2026-12-23 接入，配 `REDIS_ADDR=clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379` 与 `REDIS_TLS_ENABLED=true`） |
+| `memoryDbPassword` | Amazon MemoryDB 集群 `production` 的 ACL 用户 `faary-app` 的密码（仅密码，用户名固定为 `faary-app`、清单以明文 `REDIS_USERNAME=faary-app` 注入） | 是 | `tools` / `message` → `REDIS_PASSWORD`（2026-12-23 接入，配 `REDIS_ADDR=clustercfg.production.nxidw2.memorydb.us-east-1.amazonaws.com:6379` / `REDIS_USERNAME=faary-app` 与 `REDIS_TLS_ENABLED=true`） |
 
 - **host 必须是集群 writer endpoint** `prod-1.cluster-c8vco6cua2nf.us-east-1.rds.amazonaws.com`，不能是实例 endpoint（`prod-1-instance-1.…`）：故障切换后实例 endpoint 会变成 reader，写入失败。
 - 密码含 `@`、`:`、`/`、`#`、`?` 等字符时要百分号编码，否则驱动会在错误的字符处截断 URI。
