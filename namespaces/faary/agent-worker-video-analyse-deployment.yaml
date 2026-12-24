@@ -98,12 +98,14 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: aiModel
+          # 视频分析会同时占用 ffmpeg / OCR / ASR 模型缓存与原视频、关键帧：申请
+          # 1Gi 内存 / 400m CPU、内存上限 2Gi；不设 CPU limit，避免 ffmpeg 被节流。
           resources:
             requests:
-              cpu: 200m
-              memory: 256Mi
-            limits:
+              cpu: 400m
               memory: 1Gi
+            limits:
+              memory: 2Gi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

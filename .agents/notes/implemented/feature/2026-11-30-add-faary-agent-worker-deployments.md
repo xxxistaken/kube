@@ -53,7 +53,7 @@ Status: implemented
 ## 其它取舍
 
 - **没有 Service / Ingress / 探针**：七个进程都是 Temporal worker 或消息接入（`bridge`），只做出站连接；镜像也没有 HTTP 健康端口，探针没有可指向的东西。健康检查靠 Temporal worker 的 poller 日志与 `kubectl get pods`。
-- **资源**：起步值是 `requests.cpu 50m~200m` / `requests.memory 64Mi~256Mi`、`limits.memory 128Mi~1Gi`，具体值在各 YAML 里；activities 的 migrate init 是 `100m` / `64Mi`、`limits.memory 128Mi`；worker 与 dispatcher 相同（requests 200m / 256Mi、limits.memory 1Gi），没有 CPU limit。数值按实际用量调整，不影响其它约定。
+- **资源**：起步值是 `requests.cpu 50m~200m` / `requests.memory 64Mi~256Mi`、`limits.memory 128Mi~1Gi`，具体值在各 YAML 里；activities 的 migrate init 是 `100m` / `64Mi`、`limits.memory 128Mi`；worker 与 dispatcher 相同（requests 200m / 256Mi、limits.memory 1Gi），没有 CPU limit。2026-12-24 起 `agent-worker-video-analyse` 单独提高为 requests 400m / 1Gi、limits.memory 2Gi（仍无 CPU limit），以容纳 ffmpeg / OCR / ASR 模型与视频、关键帧；数值按实际用量调整，不影响其它约定。
 - **不写 `metadata.namespace`**：目录级约定，由 `-n faary` 决定。
 - **`apps/v1/Deployment` 进 `apply.sh` 的 `prune_allowlist`**：删掉某个 Deployment 后 `--list-prune` 能把它列为候选（仍只列不删）。
 - **仍然不由 agent 自动 apply**：`faary` 是线上单元，按 [no-auto-apply note](../process/2026-11-29-no-auto-apply-non-development.md) 只由人执行 `./namespaces/faary/apply.sh`。
