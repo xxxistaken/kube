@@ -1,4 +1,4 @@
-# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask / tools / facilities / account / agent assets 九组 activity。
+# agent-worker 的 activities worker：轮询 Temporal 的 `activities` 任务队列，执行 misc / user / database / storage / subtask / tools / catalog / facilities / account / agent assets 十组 activity。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
 # command 指定；同一镜像被本目录的七个业务进程共用，各自 command 不同。
@@ -17,12 +17,15 @@
 # `agent_sub_task_type` 与 `trigger_target` 的 `worker` 枚举值
 # （`00006_worker_sub_task`，worker 的 trigger 查询依赖它），以及 `crontab` 表
 # （`00007_crontab`，用户定时任务；dispatcher 的 crontab 工具与 crontab-dispatcher
-# 的触发 workflow 依赖它）。
+# 的触发 workflow 依赖它），以及 `shoppable_video_job` / `shoppable_video_job_event`
+# （`00011_shoppable_video_jobs`，带货视频任务与媒体事件幂等表；bridge 记录媒体事件、
+# `shoppable_video__*` 工具读写任务依赖它）。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
-# grpcTokenFaaryTools 与 grpcTokenAgentAssets，用作调 message / account / tools /
-# agent-assets 的 MESSAGE_SERVICE_TOKEN / ACCOUNT_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN /
+# grpcTokenFaaryTools / grpcTokenFaaryCatalog 与 grpcTokenAgentAssets，用作调 message /
+# account / tools / catalog / agent-assets 的 MESSAGE_SERVICE_TOKEN /
+# ACCOUNT_SERVICE_TOKEN / TOOLS_SERVICE_TOKEN / CATALOG_SERVICE_TOKEN /
 # AGENT_ASSETS_SERVICE_TOKEN），由人在集群侧维护，
 # 不由本单元创建或回收。S3 走
 # ServiceAccount `agent-worker` 的 EKS Pod Identity，SA 也在集群侧维护、不在清单里。
@@ -58,7 +61,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.8
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.9
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -83,7 +86,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.62
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.63
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
@@ -158,6 +161,19 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryTools
+            # catalog 的 gRPC activities（`catalog_activities`）：地址是 CLI 必填参数
+            # （`--catalog-service` / CATALOG_SERVICE，缺了 activities 启动即退出），
+            # 用 headless Service 直接返回每个 Ready Pod 的地址，端口 50057 为 catalog
+            # 的 gRPC 端口。
+            - name: CATALOG_SERVICE
+              value: catalog-headless:50057
+            # 调 catalog 的 gRPC 时带上 catalog 服务端校验的 token（同一个 Secret 键，
+            # 对应 catalog 的 GRPC_AUTH_TOKEN）。
+            - name: CATALOG_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryCatalog
             # agent assets 的 Markdown 读写与 put_agent_asset（入站消息媒体 / 视频
             # 关键帧转存到 agent CDN，依赖 agent-assets 0.0.9 的 PutAgentAsset，
             # 并使用本进程已注入的 StorageActivities）activity 注册在本进程；
