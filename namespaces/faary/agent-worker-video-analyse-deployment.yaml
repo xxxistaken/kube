@@ -1,6 +1,8 @@
 # agent-worker 的 video-analyse worker：轮询 Temporal 的 `video_analyse` 任务队列，跑
-# `VideoAnalyseWorkflow`。分析步骤（ffmpeg/ffprobe、OpenCV、ASR、OCR）全部是本进程的
-# local activity，依赖镜像内有 ffmpeg/ffprobe、可写模型缓存与临时磁盘。
+# `VideoAnalyseWorkflow`。分析的耗时阶段合并为普通 activity `video_analyse_prepare`
+# （下载 + ffmpeg/OpenCV/ASR/OCR + 确定性分类），`video_analyse_vlm_inputs` 与
+# `video_analyse_report` 只读 S3；这些 activity 都在 `video_analyse` 队列执行，依赖
+# 镜像内有 ffmpeg/ffprobe、可写模型缓存与临时磁盘。
 #
 # 镜像是 agent-worker 的通用镜像（distroless、无 ENTRYPOINT），入口由下面的
 # command 指定；同一镜像被本目录的七个业务进程共用，各自 command 不同。
@@ -39,7 +41,8 @@ spec:
         app.kubernetes.io/component: video-analyse
     spec:
       serviceAccountName: agent-worker
-      # 长视频分析可能跑数分钟：收到 SIGTERM 后给在跑的 local activity 留出收尾时间，
+# 长视频分析的 `video_analyse_prepare` 可能跑数分钟：收到 SIGTERM 后给在跑的 activity
+# 留出收尾时间，
       # 与其它有 agent 逻辑的 worker 一样用 10 分钟（应用侧 graceful_shutdown_timeout 为 8 分钟）。
       terminationGracePeriodSeconds: 600
       securityContext:
@@ -47,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: video-analyse
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.65
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.66
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
