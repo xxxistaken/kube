@@ -19,7 +19,10 @@
 # （`00007_crontab`，用户定时任务；dispatcher 的 crontab 工具与 crontab-dispatcher
 # 的触发 workflow 依赖它），以及 `shoppable_video_job` / `shoppable_video_job_event`
 # （`00011_shoppable_video_jobs`，带货视频任务与媒体事件幂等表；bridge 记录媒体事件、
-# `shoppable_video__*` 工具读写任务依赖它）。
+# `shoppable_video__*` 工具读写任务依赖它），以及
+# `shoppable_video_job.status` 的 `shoppable_video_job_status` 枚举
+# （`00012_shoppable_video_job_status_enum`，旧的 text + check 约束改为枚举类型；
+# 新代码写状态时显式转换到该枚举）。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
@@ -61,7 +64,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.9
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.10
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -86,7 +89,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.64
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.65
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

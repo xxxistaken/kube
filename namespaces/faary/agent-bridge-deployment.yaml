@@ -7,13 +7,15 @@
 # init 容器：schema 由 agent-worker-activities 的 init 容器（golang-migrate）应用。
 #
 # bridge 另有一个 tools 事件循环：轮询 `ToolEventService.ClaimToolEvent`，订阅两路
-# 事件：`agent-worker` 组的 `oauth.completed`，以及 `default` 组的
+# 事件：`agent-worker` 组的 `oauth.completed`，以及 `agent-media` 组的
 # `media.render.completed` / `media.job.cost_gate_paused`。前者写成 agent 可见的
 # trigger_message 后以 `trigger` 信号唤醒 `dispatch-{uid}`；后者先经 activities 的
 # `record_shoppable_video_job_event` 落库并更新 `shoppable_video_job`，再写
 # trigger_message 并以 `trigger` 信号唤醒 dispatcher，发出后调
 # `mark_shoppable_video_job_event_triggered` 标记幂等（重试时不重复触发）。因此还需要
-# tools 的 gRPC 地址与 token。媒体事件只处理登录用户（uid > 0）。
+# tools 的 gRPC 地址与 token。媒体事件的组名取自 render ticket 上保存的调用方
+# 上下文（需 tools 支持）；旧 `default` 组的在途 ticket 事件不会被本进程消费。
+# 媒体事件只处理登录用户（uid > 0）。
 #
 # 入站媒体转存：claim 后、落库前若消息带 `media_url`，先经 activities 队列的
 # `put_agent_asset` 把外部媒体下载并转存到 agent-assets 的自有 CDN（`PutAgentAsset`，
@@ -50,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bridge
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.64
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.65
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

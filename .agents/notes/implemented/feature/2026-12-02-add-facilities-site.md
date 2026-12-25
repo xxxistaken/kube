@@ -49,6 +49,8 @@ Status: implemented
 
 **0.0.18 的应用侧变化**：白名单新增 `override:shoppable-video-instructions`（TikTok Shop 带货视频 instructions 覆盖，`size_type: article`、未登记 zod schema，按任意文本放行），总数 31 → 32 个键、技能仍 11 组；同 tag 另含 `docker_build.sh` 省略 version 时自动 patch+1 的构建脚本变更（运行时不变）。本次只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变；与 worker 0.0.64 同轮发布（见 [0.0.64 note](2026-12-24-upgrade-faary-agent-worker-0.0.64-and-site-0.0.18.md)）。读取方是 worker 0.0.64 的 `ShoppableVideoContext`，站点升级前只能用 `redis-cli` 改它，站点先应用也不会出错。
 
+**0.0.19 的应用侧变化**：白名单新增 `override:skill-tiktok-shop-affiliate-video-description`（`short-chunk`）与 `override:skill-tiktok-shop-affiliate-video-instructions`（`article`），总数 32 → 34、技能从 11 组到 12 组；两键都未登记 zod schema，按任意文本放行，位置排在 `tiktok-live-shopping` 技能键之后。本次只换 tag，清单（镜像、环境变量、探针、资源、安全上下文）不变；与 worker 0.0.65 同轮发布（见 [0.0.65 note](2026-12-25-upgrade-faary-agent-worker-0.0.65-and-site-0.0.19.md)）。读取方是 worker 0.0.65 新增的同名内置技能 `tiktok-shop-affiliate-video`；站点先应用也不会出错（worker 升级前只是没人读这两个键）。
+
 **Service 与容器同号**：镜像监听 3000，Service 也用 3000，不做 `80 → 3000` 的端口映射。Cloudflare 侧的 Public Hostname 按这个端口配置即可；同号少一层映射，NetworkPolicy 的端口也更直观。
 
 **入口**：集群侧只负责让 cloudflared 能访问 `site:3000`。Cloudflare 侧（Zero Trust → Networks → Tunnels → 同一个 tunnel 的 Public Hostname）需要人手工加一条 `HTTP http://site.facilities.svc.cluster.local:3000` 并配置 Cloudflare Access；tunnel 是 remotely-managed 的，路由不在本仓库。站点自身没有登录，又能改写 Valkey，因此在 Access 配好之前不要把它接到公网 hostname 上。
@@ -71,12 +73,12 @@ Status: implemented
 
 - `facilities` 从 1 个 Deployment + 1 个 Service 变成 2 个 Deployment + 2 个 Service + 1 个 NetworkPolicy；新增资源占用为 100m CPU request、128Mi 内存 request / 512Mi limit。
 - 站点与 Valkey 同命名空间，`REDIS_URL` 用短名 `valkey:6379`；若未来 Valkey 改名或迁出，只需改这一处。
-- 站点能改写白名单里的 32 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、crontab instructions、memory card instructions、shoppable video instructions、11 组 skill 覆盖、developer list），Valkey 的持久化由 StatefulSet 的 AOF + PVC 负责（2026-12-10 起，见 [stateful note](2026-12-10-add-facilities-stateful-valkey.md)）：Pod 重建后站点编辑的键仍在；删除 StatefulSet 不删 PVC。
+- 站点能改写白名单里的 34 个键（dispatcher prompt / think、guest prompt / think、worker prompt / think、crontab instructions、memory card instructions、shoppable video instructions、12 组 skill 覆盖、developer list），Valkey 的持久化由 StatefulSet 的 AOF + PVC 负责（2026-12-10 起，见 [stateful note](2026-12-10-add-facilities-stateful-valkey.md)）：Pod 重建后站点编辑的键仍在；删除 StatefulSet 不删 PVC。
 - 2026-12-07 起 `faary` 的 worker 0.0.17 让 content override 键（dispatcher / guest 指令、10 组 skill 覆盖）对**所有**会话生效、不再要求 `config:developer-list`（见 [global override note](../architecture/2026-12-07-faary-facilities-content-override-global.md)）：在站点上保存这些键等于改线上 prompt，影响包括匿名游客在内的全部会话；`config:developer-list` 现在只决定是否追加 Temporal run 链接。
 - 以 nonroot 运行并丢掉全部 capabilities，没有特权端口，攻击面更小；代价是镜像必须保持非 root 构建，`runAsNonRoot: true` 会把这变成启动期的硬失败。
 - 安全边界是两层：集群内靠 NetworkPolicy（且需要 VPC CNI 开启 network policy 才生效，未开启时任何 Pod 都能访问 3000），集群外靠 Cloudflare Access。站点自己不做认证，也不记审计；能访问 Access 的人就能改 Valkey。
 - `--list-prune` 现在会报告 `NetworkPolicy` 类型；集群里被删除的 `site-allow-cloudflared` 会出现在候选里（仍只列出、不删除）。
-- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键）、2026-12-11 升到 `0.0.11`（新增 `tiktok-live-shopping` 技能覆盖，白名单 27 个键、10 组技能）、2026-12-14 升到 `0.0.12`（新增 `override:crontab-instructions`，白名单 28 个键）、2026-12-15 升到 `0.0.13`（首页新增指向 `https://eks-board.faary.ai` 的 Grafana 监控入口卡片，白名单与校验逻辑不变）、同日再升到 `0.0.14`（新增 `override:memory-card-instructions`，白名单 29 个键）、2026-12-21 升到 `0.0.15`（补齐 `account-launch` 技能的一对覆盖键，白名单 31 个键、11 组技能）、2026-12-23 升到 `0.0.16`（补齐 `video-analysis` 技能的一对覆盖键，白名单 33 个键、12 组技能）、2026-12-24 升到 `0.0.17`（移除 `content-performance-review` 技能的一对覆盖键，白名单 31 个键、11 组技能）、同日再升到 `0.0.18`（新增 `override:shoppable-video-instructions` 带货视频 instructions 覆盖，白名单 32 个键、11 组技能），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
+- 镜像首个入库 tag 为 `0.0.4`；2026-12-03 升到 `0.0.6`（白名单扩到 18 个键、新增格式校验），2026-12-04 升到 `0.0.7`（新增游客对话 system prompt，白名单 19 个键）、同日再升到 `0.0.8`（新增 dispatcher / guest think level，白名单 21 个键）、2026-12-08 升到 `0.0.9`（新增 `post-writing` 技能覆盖，白名单 23 个键、9 组技能）、同日再升到 `0.0.10`（新增 worker 子任务 agent 的指令 / think 覆盖，白名单 25 个键）、2026-12-11 升到 `0.0.11`（新增 `tiktok-live-shopping` 技能覆盖，白名单 27 个键、10 组技能）、2026-12-14 升到 `0.0.12`（新增 `override:crontab-instructions`，白名单 28 个键）、2026-12-15 升到 `0.0.13`（首页新增指向 `https://eks-board.faary.ai` 的 Grafana 监控入口卡片，白名单与校验逻辑不变）、同日再升到 `0.0.14`（新增 `override:memory-card-instructions`，白名单 29 个键）、2026-12-21 升到 `0.0.15`（补齐 `account-launch` 技能的一对覆盖键，白名单 31 个键、11 组技能）、2026-12-23 升到 `0.0.16`（补齐 `video-analysis` 技能的一对覆盖键，白名单 33 个键、12 组技能）、2026-12-24 升到 `0.0.17`（移除 `content-performance-review` 技能的一对覆盖键，白名单 31 个键、11 组技能）、同日再升到 `0.0.18`（新增 `override:shoppable-video-instructions` 带货视频 instructions 覆盖，白名单 32 个键、11 组技能）、2026-12-25 升到 `0.0.19`（补齐 `tiktok-shop-affiliate-video` 技能的一对覆盖键，白名单 34 个键、12 组技能），tag 变化见 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。`imagePullPolicy: IfNotPresent` 下换 tag 才会重拉；以后升级按该文件的约定发新 tag，复用旧 tag 时要 `kubectl -n facilities rollout restart deploy/site`。
 - 后续模块（监控、发布、日志）应扩展现有 `site` Deployment/Service，而不是再建一个同名站点；新模块若需要新的后端地址，继续加环境变量。
 
 ## Verification
@@ -114,6 +116,8 @@ Status: implemented
 
 2026-12-24 再把 tag 从 `0.0.17` 换到 `0.0.18` 后做只读校验：`kubectl kustomize namespaces/facilities` 渲染通过且 `site` 镜像为 `facilities/site:0.0.18`，`git diff --check` 通过；未对集群执行 apply 或 diff，也没有创建或修改任何集群对象。
 
+2026-12-25 把 tag 从 `0.0.18` 换到 `0.0.19` 后做只读校验：`kubectl kustomize namespaces/facilities` 渲染通过且 `site` 镜像为 `facilities/site:0.0.19`，`git diff --check` 通过；未对集群执行 apply 或 diff，也没有创建或修改任何集群对象。
+
 ## Related
 
 - 镜像 tag：[`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)
@@ -132,3 +136,4 @@ Status: implemented
 - 同批 worker 0.0.61 与 site 0.0.16 升级（video-analysis 技能覆盖）：[0.0.61 note](2026-12-23-upgrade-faary-agent-worker-0.0.61-and-site-0.0.16.md)。
 - 同批 worker 0.0.63 与 site 0.0.17 升级（移除 content-performance-review 技能覆盖）：[0.0.63 note](2026-12-24-upgrade-faary-agent-worker-0.0.63-and-site-0.0.17.md)。
 - 同批 worker 0.0.64 与 site 0.0.18 升级（新增 shoppable-video instructions 覆盖）：[0.0.64 note](2026-12-24-upgrade-faary-agent-worker-0.0.64-and-site-0.0.18.md)。
+- 同批 worker 0.0.65 与 site 0.0.19 升级（新增 tiktok-shop-affiliate-video 技能覆盖）：[0.0.65 note](2026-12-25-upgrade-faary-agent-worker-0.0.65-and-site-0.0.19.md)。
