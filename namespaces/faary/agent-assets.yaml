@@ -1,7 +1,8 @@
 # agent-assets：agent 资产服务（gRPC :50050）。对外部链接与 Markdown 正文提供
-# 创建 / 读取 / 列表；资产元数据与外部链接 URL 存 Postgres 库 agent_assets，
-# Markdown 正文一律写进 Cloudflare R2 的 bucket faary-assets（S3 兼容接口），
-# 对象 key 为 markdown/<资产 key>，再叠加环境级 S3_PREFIX。assets.content
+# 创建 / 读取 / 列表，并记录 / 查询视频生成结果；资产元数据与视频预览结果存
+# Postgres 库 agent_assets，Markdown 正文与资产字节一律写进 Cloudflare R2 的
+# bucket faary-assets（S3 兼容接口），对象 key 为 markdown/<资产 key> 或
+# agent-assets/<mime 大类>/<hash>，再叠加环境级 S3_PREFIX。assets.content
 # 只存外部链接 URL（由 ck_assets_content_by_type 约束）。镜像 tag 与更新历史见
 # IMAGE_TAG_HISTORY.md。
 #
@@ -40,6 +41,18 @@
 # 资产 key（agent-assets/<mime 大类>/<hash>）不是 12 位 base62，markdown_address
 # （/s/agent-assets/<mime 大类>/<hash>）暂不能经该路由渲染；原始内容直接走
 # https://assets.faary.ai/。
+#
+# 0.0.11 起提供 PutVideoPreview / FindVideoPreview：PutVideoPreview 只写数据库
+# （video_previews 表，迁移 4_video_preview），校验 uid > 0、video_key 非空且无
+# 首尾空白，job_id 原样保存；每次生成新的 12 位 base62 随机 key，不按 (uid,
+# job_id) 去重，也不校验 video_key 在 R2 中存在。响应 key = video_key、
+# cdn_address = AGENT_ASSETS_CDN_PREFIX + video_key、video_preview_address =
+# AGENT_ASSETS_VIDEO_PREFIX + 随机 key、markdown_address 为空；清单把
+# AGENT_ASSETS_VIDEO_PREFIX 设为 https://faary.ai/v/（普通环境变量）。
+# FindVideoPreview 按随机 key 查询并返回 uid 与同样构造的地址（空/非法 key
+# 返回 InvalidArgument，不存在返回 NotFound video preview not found）。
+# /v/<key> 的预览页面路由当前不在本仓库（gateway-site 0.0.3 只渲染 /s/<key>），
+# 需后续在 gateway-site / Cloudflare 侧实现。
 #
 # 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
 # command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
@@ -84,19 +97,21 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         # 迁移文件名必须是 `{version}_{title}.{up|down}.sql`（下划线分隔）。
-        # 依次应用 1_init → 2_markdown_s3_only → 3_short_asset_key：
+        # 依次应用 1_init → 2_markdown_s3_only → 3_short_asset_key → 4_video_preview：
         # `2_markdown_s3_only` 要求存量 Markdown 行的 content 为空；
         # `3_short_asset_key` 把 assets.key 从 uuid 改成 text 并加
         # ck_assets_key_format（^[0-9A-Za-z]{12}$），**要求 assets 表为空**，
-        # 有任何存量行时校验失败、迁移报错。不满足时 init 失败、新 Pod 不启动，
-        # 旧 Pod 继续服务。失败会留下 dirty 版本：2 失败时先 `migrate force 1`，
-        # 3 失败时先 `migrate force 2`，修完再重试。变量名只用于 args 里的 $(...)
+        # 有任何存量行时校验失败、迁移报错。这两项不满足时 init 失败、新 Pod 不
+        # 启动，旧 Pod 继续服务。失败会留下 dirty 版本：2 失败时先 `migrate force 1`，
+        # 3 失败时先 `migrate force 2`，修完再重试。`4_video_preview` 只新增
+        # video_previews 表（自增 id 主键、12 位 base62 唯一 key、uid、job_id、
+        # video_key），不改存量数据、没有数据前提。变量名只用于 args 里的 $(...)
         # 展开，迁移镜像本身不读它。
-        # 当前二进制与按 uuid 查列的旧 schema 互不兼容；发布顺序是停旧实例 →
-        # 跑迁移 → 起新服务，见 .agents/notes/implemented/feature/
+        # 0.0.7 起二进制与按 uuid 查列的旧 schema 互不兼容；从更早版本升级时的
+        # 发布顺序是停旧实例 → 跑迁移 → 起新服务，见 .agents/notes/implemented/feature/
         # 2026-12-09-upgrade-faary-agent-assets-short-base62-key.md。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.5
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.6
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -121,7 +136,7 @@ spec:
                 - ALL
       containers:
         - name: agent-assets
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.10
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.11
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc
@@ -146,21 +161,27 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: rdsAgentAssetsUri
-            # 资产地址前缀（0.0.10 起拆成原始内容与网页渲染两个变量；末尾斜杠由
-            # 应用归一化，本值与归一化结果相同）：
+            # 资产地址前缀（0.0.10 起拆成原始内容与网页渲染两个变量；0.0.11 起
+            # 新增视频预览地址前缀；末尾斜杠由应用归一化，本值与归一化结果相同）：
             # - cdn_address = <AGENT_ASSETS_CDN_PREFIX><资产 key>，原始内容地址，
             #   供 PutAgentAsset 的图片/视频等直接读取对象；回退时按同一前缀剥离。
             # - markdown_address = <AGENT_ASSETS_MARKDOWN_PREFIX><资产 key>，
             #   网页渲染地址，供 Markdown 报告分享页使用。
+            # - video_preview_address = <AGENT_ASSETS_VIDEO_PREFIX><随机 key>，
+            #   视频生成结果的用户可见预览地址（PutVideoPreview / FindVideoPreview
+            #   返回；key 是 12 位 base62，与 video_key 不同）。
             # 换前缀后旧地址不再能作为回退输入，需改用 key。
             # assets.faary.ai 承载原始对象；faary.ai/s/ 的路由不在本仓库：
             # gateway-site 把 /s/<key> 按 Accept-Language 307 到 /<locale>/s/<key>，
             # 再由该页从 R2 读 markdown/<key> 渲染（200）；key 不存在或不是 12 位
-            # base62 时 404，key 区分大小写。
+            # base62 时 404，key 区分大小写。/v/<key> 的预览页面路由当前也不在
+            # 本仓库（gateway-site 0.0.3 只渲染 /s/<key>），需后续实现。
             - name: AGENT_ASSETS_CDN_PREFIX
               value: "https://assets.faary.ai/"
             - name: AGENT_ASSETS_MARKDOWN_PREFIX
               value: "https://faary.ai/s/"
+            - name: AGENT_ASSETS_VIDEO_PREFIX
+              value: "https://faary.ai/v/"
             # Cloudflare R2（S3 兼容）：服务只读 S3_BUCKET / S3_PREFIX，凭据、区域
             # 与 endpoint 由 AWS SDK 的默认链读取，因此注入下面四项。
             # R2 固定用 `auto` 作为 region；endpoint 形如
