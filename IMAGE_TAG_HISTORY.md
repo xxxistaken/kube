@@ -16,7 +16,7 @@
 | `faary` | `account` | init `migrate` + 主容器 | `faary/account` | `0.0.9` | 两处是同一镜像，必须一起改；2026-12-22 由 0.0.8 升来 |
 | `faary` | `message` | init `migrate` + 主容器 | `faary/message` | `0.0.17` | 两处是同一镜像，必须一起改；2026-12-23 由 0.0.16 升来 |
 | `faary` | `tools` | init `migrate` + 主容器 | `faary/tools` | `0.0.21` | 两处是同一镜像，必须一起改；2026-12-24 由 0.0.20 升来 |
-| `faary` | `media` | init `migrate` + 主容器 | `faary/media` | `0.0.2` | 两处是同一镜像，必须一起改；media-worker-ffmpeg 的 migrate init 也引用本镜像（`media-worker-ffmpeg.yaml` init 容器随本行一起改）；2026-12-24 由 0.0.1 升来 |
+| `faary` | `media` | init `migrate` + 主容器 | `faary/media` | `0.0.3` | 两处是同一镜像，必须一起改；media-worker-ffmpeg 的 migrate init 也引用本镜像（`media-worker-ffmpeg.yaml` init 容器随本行一起改）；2026-12-24 由 0.0.2 升来 |
 | `faary` | `media-worker-ffmpeg` | 主容器 | `faary/media-worker-ffmpeg` | `0.0.3` | 2026-12-24 由 0.0.2 升来；不带 migrate init（用 `faary/media` 镜像的 init 跑同一库迁移） |
 | `faary` | `catalog` | init `migrate` + 主容器 | `faary/catalog` | `0.0.2` | 两处是同一镜像，必须一起改；2026-12-24 由 0.0.1 升来 |
 | `faary` | `shortlink` | init `migrate` + 主容器 | `faary/shortlink` | `0.0.4` | 两处是同一镜像，必须一起改；短链服务（HTTP `:8000` + gRPC `:50050`，库 `faary_shortlink`）；2026-12-23 由 0.0.3 升来 |
@@ -227,6 +227,8 @@
 | 2026-12-24 | `faary` | `faary/media` | `0.0.1` | `0.0.2` | 未记录（用户要求升级到 `0.0.2`）；`media-worker-ffmpeg` 的 migrate init 同引用本镜像，一并更新 | 本次变更 |
 | 2026-12-24 | `faary` | `faary/media-worker-ffmpeg` | `0.0.2` | `0.0.3` | 未记录（用户要求升级到 `0.0.3`） | 本次变更 |
 | 2026-12-24 | `faary` | `faary/catalog` | `0.0.1` | `0.0.2` | 未记录（用户要求升级到 `0.0.2`） | 本次变更 |
+
+| 2026-12-24 | `faary` | `faary/media` | `0.0.2` | `0.0.3` | 未记录（用户要求升级到 `0.0.3`）；`media-worker-ffmpeg` 的 migrate init 同引用本镜像，一并更新 | 本次变更 |
 
 ## 记录规则
 

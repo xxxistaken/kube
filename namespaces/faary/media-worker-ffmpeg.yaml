@@ -38,7 +38,7 @@ spec:
       initContainers:
         # 与 media-api 相同的迁移 init（同一镜像、同一库；migrate 锁保证并发安全）。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/media:0.0.3
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
