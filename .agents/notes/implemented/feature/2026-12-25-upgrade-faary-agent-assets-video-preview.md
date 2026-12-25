@@ -55,6 +55,7 @@ Status: implemented
 
 - [0.0.10 升级 note](2026-12-22-upgrade-faary-agent-assets-split-address.md)：上一版把 `AssetAddress` 拆成 `cdn_address` 与 `markdown_address`，新增 `AGENT_ASSETS_MARKDOWN_PREFIX`。
 - [初装 note](2026-12-08-add-faary-agent-assets.md)：服务在 faary 的部署配置、Secret 键与环境变量表。
+- [worker 0.0.67 / agent-assets 0.0.12 / gateway-site 0.0.4 note](2026-12-25-upgrade-faary-agent-worker-0.0.67-assets-0.0.12-gateway-0.0.4.md)：0.0.12 把视频预览契约改为独立 `VideoPreview` 消息（移除 `AssetAddress.video_preview_address`），并接入 worker 与 gateway-site；本 note 记录 0.0.11 的初始契约决策。
 - [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)：主镜像与迁移镜像的当前 tag 与升级历史。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
 - 上游 `agent-assets` 仓库的提交 `6d74e39` 及其 note `2026-12-25-video-preview.md`。

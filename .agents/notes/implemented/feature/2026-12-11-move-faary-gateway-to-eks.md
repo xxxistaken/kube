@@ -14,11 +14,11 @@ Status: implemented
 
 ## Decision
 
-在 `faary` 单元新增 `gateway-site`（`namespaces/faary/gateway-site.yaml`：`Deployment` + `ClusterIP Service`），承载 `faary.ai` 的营销页与 `/s/<key>` 分享报告页；应用改为 Docker 镜像 `faary/gateway-site`（vinext standalone，`node server.js`，HTTP `:3000`）。
+在 `faary` 单元新增 `gateway-site`（`namespaces/faary/gateway-site.yaml`：`Deployment` + `ClusterIP Service`），承载 `faary.ai` 的营销页、`/s/<key>` 分享报告页与（0.0.4 起）`/v/<key>` 视频预览页；应用改为 Docker 镜像 `faary/gateway-site`（vinext standalone，`node server.js`，HTTP `:3000`）。
 
 - **工作负载**：`replicas: 1`、`automountServiceAccountToken: false`、`runAsNonRoot` + `seccompProfile: RuntimeDefault`、drop 全部 capabilities、TCP 探针（镜像没有 `/healthz`，避免探针触发 SSR）。资源 requests `100m/128Mi`、limit `512Mi`。
 - **R2（只用读；凭据与 `agent-assets` 共用）**：`S3_BUCKET=faary-assets`，不设置 `S3_PREFIX`（未设置即空前缀；不要显式写 `value: ""`，否则 apply 永不收敛，见 [空环境变量 note](../bug-fix/2026-12-17-gateway-site-empty-env-perpetual-configured.md)），凭据 / region / endpoint 交给 Node 的 AWS SDK 默认链：`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` 复用 `secrets` 的 `agentAssetsR2KeyId` / `agentAssetsR2AccessKey` / `agentAssetsR2Endpoint`，`AWS_REGION=auto`。**不新增 Secret 键**；注意 Node SDK 读 `AWS_REGION`，Go 的 `agent-assets` 读 `AWS_DEFAULT_REGION`。复用这套凭据意味着 `gateway-site` 拿到的能力与 `agent-assets` 相同（可写）：应用代码只调用 `GetObject`，文档里的“只读”指调用面，不是权限；要真正最小权限需要另外签发只读 R2 token。
-- **gRPC（预留，当前未消费）**：`AGENT_ASSETS_SERVICE=agent-assets-headless:50050`、`AGENT_ASSETS_GRPC_TOKEN`（`secrets/grpcTokenAgentAssets`）。镜像里没有任何页面 / 路由 import `lib/grpc`（只有 `scripts/grpc-smoke.mts` 用它做冒烟），分享页只读 R2；保留这两个变量是为了后续用 `ReadMarkdown` 补元数据时不用再改清单（Node 运行时没有 Workers 的出站 gRPC 限制）。注入本身没有行为副作用，轮换该 token 也不影响线上站点。
+- **gRPC（0.0.4 起由 `/v/<key>` 使用）**：`AGENT_ASSETS_SERVICE=agent-assets-headless:50050`、`AGENT_ASSETS_GRPC_TOKEN`（`secrets/grpcTokenAgentAssets`）。`/v/<key>` 预览页调 `FindVideoPreview` 查询预览记录（非法/不存在 key 404，服务不可用 500），mp4 播放地址用返回的 `video_key` 拼 `AGENT_ASSETS_CDN_PREFIX`（清单未设置，应用默认 `https://assets.faary.ai/`），不经 gateway 代理视频流；`/s/<key>` 分享页仍只读 R2。该 token 现为运行时依赖，轮换需重启 `gateway-site`。
 - **入口与切换前置条件**：Cloudflare Tunnel 的 Public Hostname `faary.ai` → `http://gateway-site.faary:3000`。切换是人工操作，顺序是：① 从 `website` 代码拿到它对外暴露的路径清单（渠道绑定页、OAuth 回调转发）——本仓库没有登记；② 核对 `secrets` 里 `tiktokRedirectUri` / `instagramRedirectUri` 的实际值（值不在仓库、不要打印）是否落在 `faary.ai` 上，如果是，整域切换会打断 OAuth，必须先给这些路径配 Tunnel 路径级规则指向 `website.faary:8000`，或同步改平台后台与 Secret；③ 摘掉 `faary.ai` 上原有的 Worker 路由 / 自定义域（同一主机名不能同时指向 Worker 与 Tunnel）；④ 切换前用 `kubectl -n faary port-forward svc/gateway-site 8080:3000` 验证 `/en`、`/es` 与一个真实 `/s/<key>`。
 - **不动 `website`**：旧服务仍承载渠道绑定页与 OAuth 回调转发。在拿到上一条①的路径清单前不要把整域只交给 `gateway-site`，否则这些入口会断；`message` 的 `WEBSITE_URL=https://faary.ai` 也依赖同一个域名，链接类功能同样受影响。
 
@@ -36,7 +36,7 @@ Status: implemented
 - **Cloudflare 侧需要人工切换**：Public Hostname、Worker 路由、Access（如果需要）都在控制台；仓库只声明集群资源。切换前官网仍在 Worker 上，切换后旧 Worker 与它的 R2 缓存桶、VPC service 需要另行清理。
 - **镜像在应用仓库构建**：`./docker_build.sh <version>` 推 ECR `faary/gateway-site` 并打 `v<version>` tag；本单元只引用 tag，改 tag 要同步 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md)。
 - **分享页依赖 R2 配置**：缺 `S3_BUCKET` 或凭据时 `/s/<key>` 返回 500（应用刻意不伪装成 404）；`faary.ai` 自身页面不受影响。
-- **轮换 `agentAssetsR2*` 要重启 `gateway-site`**：Secret 以环境变量注入，Pod 不会自动拾取；[`SECRETS.md`](../../../../SECRETS.md) 的消费方与轮换说明已同步。`grpcTokenAgentAssets` 也注入了，但镜像里当前没有调用方，轮换它不影响线上行为。
+- **轮换 `agentAssetsR2*` 要重启 `gateway-site`**：Secret 以环境变量注入，Pod 不会自动拾取；[`SECRETS.md`](../../../../SECRETS.md) 的消费方与轮换说明已同步。`grpcTokenAgentAssets` 已被 `/v/<key>` 使用，轮换它会影响预览页并需重启 `gateway-site`。
 - **切换顺序与回滚**：Cloudflare 侧的改动（摘 Worker 路由、加 Public Hostname、路径规则）不在本仓库；回滚方式是把 `faary.ai` 指回 Worker，集群里的 `gateway-site` 可以保留不动。
 - **没有就绪门控健康检查**：TCP 探针只能证明端口在监听；SSR 渲染错误会在请求时暴露，而不是让 Pod 退出。
 
@@ -51,4 +51,5 @@ Status: implemented
 
 - [官网 website 服务](2026-12-01-add-faary-website-service.md)（仍保留的渠道绑定 / OAuth 回调服务）
 - [agent-assets](2026-12-08-add-faary-agent-assets.md)（R2 桶与凭据的来源）
+- [worker 0.0.67 / agent-assets 0.0.12 / gateway-site 0.0.4 note](2026-12-25-upgrade-faary-agent-worker-0.0.67-assets-0.0.12-gateway-0.0.4.md)（`/v/<key>` 预览页接入）
 - [Cloudflare Tunnel](../feature/2026-11-29-add-cloudflare-tunnel.md)（`faary.ai` 的入口方式）

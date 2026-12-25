@@ -22,7 +22,10 @@
 # `shoppable_video__*` 工具读写任务依赖它），以及
 # `shoppable_video_job.status` 的 `shoppable_video_job_status` 枚举
 # （`00012_shoppable_video_job_status_enum`，旧的 text + check 约束改为枚举类型；
-# 新代码写状态时显式转换到该枚举）。
+# 新代码写状态时显式转换到该枚举），以及 `shoppable_video_job.preview_key` /
+# `preview_address` 两列（`00013_shoppable_video_job_preview`，带货视频预览的
+# 随机 key 与用户可见预览地址；bridge 完成事件写回、`shoppable_video__get_job`
+# 读取依赖它）。
 #
 # 前提：同命名空间存在 Secret `secrets`（键 rdsAgentWorkerUri / rdsAgentWorkerPassword，
 # 用户与库都是 agent_worker；另有 grpcTokenFaaryMessage / grpcTokenFaaryAccount /
@@ -64,7 +67,7 @@ spec:
       initContainers:
         # golang-migrate 的入口是 `migrate -path /migrations`，这里补数据库 URL 与 up。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.10
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker-migration:0.0.11
           imagePullPolicy: IfNotPresent
           args:
             - -database
@@ -89,7 +92,7 @@ spec:
                 - ALL
       containers:
         - name: activities
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.66
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.67
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:

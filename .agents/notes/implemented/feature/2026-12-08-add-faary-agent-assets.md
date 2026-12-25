@@ -31,7 +31,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 | `AGENT_ASSETS_VIDEO_PREFIX` | `https://faary.ai/v/`（固定值，视频预览地址前缀；0.0.11 起读取，见 [0.0.11 升级 note](.agents/notes/implemented/feature/2026-12-25-upgrade-faary-agent-assets-video-preview.md)） |
 | `GOTENBERG_URL` | `http://gotenberg.facilities:3000`（固定值，与 `tools` / `website` 同名） |
 
-`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.11）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
+`GOTENBERG_URL` 与 `tools` / `website` 同名、同值，跨单元地址统一写 `http://gotenberg.facilities:3000`。当前镜像（0.0.12）还没有读取它，接入渲染时才会用到；现在注入，后续换镜像不用再改清单。
 4. **不指定 ServiceAccount / 不建 IAM**：Pod 用命名空间的 `default`。本服务的对象存储访问走 Secret 里显式的 `AWS_*` 凭据，不需要 IAM 角色、Pod Identity 或访问 worker 的备份桶。
 5. **独立的 NetworkPolicy**：`agent-assets-networkpolicy.yaml` 选中 `app.kubernetes.io/name: agent-assets`，放行同命名空间 `faary` 与 `cloudflare` 命名空间 → TCP 50050：前者是命名空间内部的 gRPC 调用方，后者让 Cloudflare Tunnel connector 直接把流量转发到 `agent-assets:50050`。不并入 `services-networkpolicy.yaml`（那份策略的 8000 规则对只有 gRPC 的 agent-assets 没有意义）。与其它策略一样，只有 VPC CNI 开启 network policy 后才生效。
 6. **gRPC 探针**：服务注册了标准 `grpc.health.v1.Health`（空 service 名与 `agent_assets.v1.AgentAssetsService` 都是 `SERVING`，且 health 不校验 token），readiness / liveness 直接用 `grpc: {port: 50050}`。gRPC 探针要求 Kubernetes >= 1.27，线上 EKS Auto Mode 满足。
@@ -86,6 +86,7 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [0.0.9 升级 note](2026-12-22-upgrade-faary-agent-assets-put-agent-asset.md)：`PutAgentImage` 更名为 `PutAgentAsset`，对象 key 改为 `agent-assets/<mime 大类>/<hash>`。
 - [0.0.10 升级 note](2026-12-22-upgrade-faary-agent-assets-split-address.md)：`AssetAddress` 拆出 `markdown_address`，原始内容前缀改为 `https://assets.faary.ai/`，新增 `AGENT_ASSETS_MARKDOWN_PREFIX=https://faary.ai/s/`。
 - [0.0.11 升级 note](.agents/notes/implemented/feature/2026-12-25-upgrade-faary-agent-assets-video-preview.md)：新增视频预览 `PutVideoPreview` / `FindVideoPreview` 与 `4_video_preview` 迁移，`AssetAddress` 追加 `video_preview_address`，新增 `AGENT_ASSETS_VIDEO_PREFIX=https://faary.ai/v/`。
+- [0.0.12 / worker 0.0.67 / gateway-site 0.0.4 note](.agents/notes/implemented/feature/2026-12-25-upgrade-faary-agent-worker-0.0.67-assets-0.0.12-gateway-0.0.4.md)：视频预览改用独立 `VideoPreview` 消息（移除 `AssetAddress.video_preview_address`），worker 与 gateway-site 接入预览链路。
 - [agent-worker 0.0.59 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)：worker 0.0.59 起经 activities 的 `put_agent_asset` 调用 `PutAgentAsset`（入站媒体与视频关键帧转存）。
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。

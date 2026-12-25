@@ -42,17 +42,19 @@
 # （/s/agent-assets/<mime 大类>/<hash>）暂不能经该路由渲染；原始内容直接走
 # https://assets.faary.ai/。
 #
-# 0.0.11 起提供 PutVideoPreview / FindVideoPreview：PutVideoPreview 只写数据库
-# （video_previews 表，迁移 4_video_preview），校验 uid > 0、video_key 非空且无
-# 首尾空白，job_id 原样保存；每次生成新的 12 位 base62 随机 key，不按 (uid,
-# job_id) 去重，也不校验 video_key 在 R2 中存在。响应 key = video_key、
-# cdn_address = AGENT_ASSETS_CDN_PREFIX + video_key、video_preview_address =
-# AGENT_ASSETS_VIDEO_PREFIX + 随机 key、markdown_address 为空；清单把
+# 0.0.11 起提供 PutVideoPreview / FindVideoPreview，0.0.12 起契约使用独立的
+# VideoPreview 消息（uid / job_id / video_key），不再把预览字段挂在 AssetAddress
+# 上：PutVideoPreview 只写数据库（video_previews 表，迁移 4_video_preview），
+# 校验 uid > 0、video_key 非空且无首尾空白，job_id 原样保存；每次生成新的 12 位
+# base62 随机 key，不按 (uid, job_id) 去重，也不校验 video_key 在 R2 中存在。
+# 请求带 preview；响应 key 是随机预览 key、preview_address =
+# AGENT_ASSETS_VIDEO_PREFIX + 随机 key（前缀为空时为空串）；清单把
 # AGENT_ASSETS_VIDEO_PREFIX 设为 https://faary.ai/v/（普通环境变量）。
-# FindVideoPreview 按随机 key 查询并返回 uid 与同样构造的地址（空/非法 key
-# 返回 InvalidArgument，不存在返回 NotFound video preview not found）。
-# /v/<key> 的预览页面路由当前不在本仓库（gateway-site 0.0.3 只渲染 /s/<key>），
-# 需后续在 gateway-site / Cloudflare 侧实现。
+# FindVideoPreview 按随机 key 查询并返回 preview（uid / job_id / video_key；空/非法
+# key 返回 InvalidArgument，不存在返回 NotFound video preview not found）。
+# 0.0.12 与 0.0.11 的视频预览契约在线格式上不兼容，worker 0.0.67 / gateway-site
+# 0.0.4 调用前必须先让本镜像 0.0.12 Ready；/v/<key> 预览页由 gateway-site 0.0.4
+# 提供（调 FindVideoPreview 后用 video_key 拼 AGENT_ASSETS_CDN_PREFIX 地址播放）。
 #
 # 镜像自带 ENTRYPOINT（/app/agent-assets，distroless nonroot），主容器不覆盖
 # command。启动前由 init 容器跑一次数据库迁移：agent-assets-migration 是
@@ -136,7 +138,7 @@ spec:
                 - ALL
       containers:
         - name: agent-assets
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.11
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets:0.0.12
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc
@@ -168,14 +170,15 @@ spec:
             # - markdown_address = <AGENT_ASSETS_MARKDOWN_PREFIX><资产 key>，
             #   网页渲染地址，供 Markdown 报告分享页使用。
             # - video_preview_address = <AGENT_ASSETS_VIDEO_PREFIX><随机 key>，
-            #   视频生成结果的用户可见预览地址（PutVideoPreview / FindVideoPreview
-            #   返回；key 是 12 位 base62，与 video_key 不同）。
+            #   视频生成结果的用户可见预览地址（PutVideoPreview 返回；key 是 12 位
+            #   base62，与 video_key 不同）。
             # 换前缀后旧地址不再能作为回退输入，需改用 key。
             # assets.faary.ai 承载原始对象；faary.ai/s/ 的路由不在本仓库：
             # gateway-site 把 /s/<key> 按 Accept-Language 307 到 /<locale>/s/<key>，
             # 再由该页从 R2 读 markdown/<key> 渲染（200）；key 不存在或不是 12 位
-            # base62 时 404，key 区分大小写。/v/<key> 的预览页面路由当前也不在
-            # 本仓库（gateway-site 0.0.3 只渲染 /s/<key>），需后续实现。
+            # base62 时 404，key 区分大小写。/v/<key> 由 gateway-site 0.0.4 渲染：
+            # 页面调 FindVideoPreview 取 video_key，再用 AGENT_ASSETS_CDN_PREFIX
+            # 拼出的 mp4 地址播放（不会经 gateway 代理视频流）。
             - name: AGENT_ASSETS_CDN_PREFIX
               value: "https://assets.faary.ai/"
             - name: AGENT_ASSETS_MARKDOWN_PREFIX

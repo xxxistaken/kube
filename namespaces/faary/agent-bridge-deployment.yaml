@@ -17,6 +17,12 @@
 # 上下文（需 tools 支持）；旧 `default` 组的在途 ticket 事件不会被本进程消费。
 # 媒体事件只处理登录用户（uid > 0）。
 #
+# 带货视频预览：`media.render.completed` 且任务已完成、尚无 `preview_key` 时，
+# bridge 尽力调用 activities 的 `put_video_preview`（agent-assets 的
+# `PutVideoPreview`，依赖 agent-assets 0.0.12 的 `VideoPreview` 契约）把返回的
+# 随机 key 与 `preview_address` 写回 `shoppable_video_job`；失败只记日志，不阻塞
+# trigger 与 dispatcher 唤醒。完成事件 trigger 正文会带上 `preview_address`。
+#
 # 入站媒体转存：claim 后、落库前若消息带 `media_url`，先经 activities 队列的
 # `put_agent_asset` 把外部媒体下载并转存到 agent-assets 的自有 CDN（`PutAgentAsset`，
 # 需要 agent-assets 0.0.9），再把 CDN 地址与解析出的 MIME 写入 `persist_message` 与
@@ -52,7 +58,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bridge
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.66
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-worker:0.0.67
           imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT，入口只能由部署侧指定。
           command:
