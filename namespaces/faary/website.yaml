@@ -5,8 +5,9 @@
 #
 # 无数据库，不需要 migrate initContainer。
 # 镜像自带 ENTRYPOINT（/usr/local/bin/website-server），主容器不覆盖 command。
-# 通过 gRPC 调 account / message（dns:/// 指向各自的 headless Service），
-# 通过内部 HTTP 把 OAuth 回调转发到 tools；brain 尚未上线，BRAIN_GRPC_* 暂不注入。
+# 通过 gRPC 调 account / message / shortlink / catalog（dns:/// 指向各自的
+# headless Service），通过内部 HTTP 把 OAuth 回调转发到 tools；brain 尚未
+# 上线，BRAIN_GRPC_* 暂不注入。
 # 前提：同命名空间 Secret `secrets` 由人在集群侧维护，不由本单元创建或回收。
 apiVersion: apps/v1
 kind: Deployment
@@ -34,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: website
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.15
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/website:0.0.16
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -73,6 +74,14 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: grpcTokenFaaryShortlink
+            # catalog gRPC（反代 MerchantUploadService 商家供片上传，2026-12-25 起）。
+            - name: CATALOG_GRPC_ADDR
+              value: dns:///catalog-headless:50057
+            - name: CATALOG_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: grpcTokenFaaryCatalog
             # OAuth state 签名密钥（与 tools 共用同一 Secret 键）
             - name: OAUTH_STATE_SIGNING_SECRET
               valueFrom:

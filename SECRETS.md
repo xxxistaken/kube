@@ -92,12 +92,12 @@ kubectl -n faary get secret secrets -o jsonpath='{.data.rdsFaaryAccountUri}' \
 | `grpcTokenFaaryShortlink` | 调 `shortlink` 的 gRPC token | 是 | `shortlink` 服务端校验 → `GRPC_AUTH_TOKEN`；`tools` / `website` 客户端 → `SHORTLINK_GRPC_TOKEN` |
 | `grpcTokenAgentAssets` | 调 `agent-assets` 的 gRPC token | 是 | `agent-assets` 服务端校验 → `AGENT_ASSETS_GRPC_TOKEN`；`agent-worker-activities` → `AGENT_ASSETS_SERVICE_TOKEN`（0.0.20 起）；`gateway-site` → `AGENT_ASSETS_GRPC_TOKEN`（2026-12-11 起；预留，镜像里当前没有页面调用 gRPC） |
 | `grpcTokenFaaryMedia` | 调 `media` 的 gRPC token（同时是 `/internal/v1/ue-costs` 的 Bearer） | 是 | `media` / `media-worker-ffmpeg` 服务端校验 → `GRPC_AUTH_TOKEN`；`catalog` 客户端 → `MEDIA_GRPC_TOKEN`；`tools` 客户端 → `MEDIA_GRPC_TOKEN` |
-| `grpcTokenFaaryCatalog` | 调 `catalog` 的 gRPC token | 是 | `catalog` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` → `CATALOG_SERVICE_TOKEN`（0.0.63 起）；website 反代 MerchantUploadService 上线后另由它消费 |
+| `grpcTokenFaaryCatalog` | 调 `catalog` 的 gRPC token | 是 | `catalog` 服务端校验 → `GRPC_AUTH_TOKEN`；`agent-worker-activities` → `CATALOG_SERVICE_TOKEN`（0.0.63 起）；`website` → `CATALOG_GRPC_TOKEN`（2026-12-25 起） |
 
 - 七个 `migrate` init 容器不注入这些 token（只连数据库）。
 - 轮换 `grpcTokenFaaryMessage` 要同时重启 `message`、`agent-worker-activities`、`agent-bridge` 与 `website`；轮换 `grpcTokenFaaryTools` 要重启 `tools`、`agent-worker-activities` 与 `agent-bridge`；轮换 `grpcTokenFaaryAccount` 要重启 `account`、`message`、`agent-worker-activities` 与 `website`。
 - 轮换 `grpcTokenFaaryShortlink` 要重启 `shortlink`、`tools` 与 `website`；轮换 `grpcTokenAgentAssets` 要重启 `agent-assets` 与调用方 `agent-worker-activities`（0.0.20 起）与 `gateway-site`（2026-12-11 起；它只把 token 注入环境，当前没有调用方代码，轮换不影响线上行为，重启只为与清单保持一致）。
-- 轮换 `grpcTokenFaaryMedia` 要同时重启 `media`、`media-worker-ffmpeg` 与调用方 `catalog` / `tools`（它同时是 `catalog` → `MEDIA_GRPC_TOKEN`、`tools` → `MEDIA_GRPC_TOKEN` 与 `/internal/v1/ue-costs` 的 Bearer）；轮换 `grpcTokenFaaryCatalog` 要同时重启 `catalog` 与调用方 `agent-worker-activities`（0.0.63 起）。
+- 轮换 `grpcTokenFaaryMedia` 要同时重启 `media`、`media-worker-ffmpeg` 与调用方 `catalog` / `tools`（它同时是 `catalog` → `MEDIA_GRPC_TOKEN`、`tools` → `MEDIA_GRPC_TOKEN` 与 `/internal/v1/ue-costs` 的 Bearer）；轮换 `grpcTokenFaaryCatalog` 要同时重启 `catalog` 与调用方 `agent-worker-activities`（0.0.63 起）、`website`（2026-12-25 起）。
 - `website` 只做客户端：它持有 `grpcTokenFaaryAccount` / `grpcTokenFaaryMessage` 两个 token（注入为 `ACCOUNT_GRPC_TOKEN` / `MESSAGE_GRPC_TOKEN`），不注入 `grpcTokenFaaryTools`（到 `tools` 走内部 HTTP `http://tools:8000`）；`brain` 尚未上线，清单里也还没有 `grpcTokenFaaryBrain`。
 
 ### `account` 哈希密钥（1）

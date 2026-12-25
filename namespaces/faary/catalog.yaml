@@ -53,7 +53,7 @@ spec:
         # 覆盖镜像 ENTRYPOINT，直接调用镜像内的 migrate；迁移目录用镜像里的
         # MIGRATIONS_DIR=/app/migrations，init 只需要 DATABASE_URL。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/catalog:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/catalog:0.0.3
           imagePullPolicy: IfNotPresent
           command:
             - /usr/local/bin/migrate
@@ -78,7 +78,7 @@ spec:
                 - ALL
       containers:
         - name: catalog
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/catalog:0.0.2
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/catalog:0.0.3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -117,9 +117,10 @@ spec:
                 secretKeyRef:
                   name: secrets
                   key: catalogAllocationSigningSecret
-            # 公网地址：商家供片上传（经 faary-website 反代，Cloudflare 侧由人配置）。
+            # 对外 API 基址（2026-12-25 起为 api.faary.ai）；商家供片上传经
+            # faary-website 反代，Cloudflare 侧由人配置。
             - name: PUBLIC_WEBSITE_URL
-              value: "https://faary.ai"
+              value: "https://api.faary.ai"
             - name: PUBLIC_CATALOG_UPLOAD_URL
               value: "https://catalog.faary.ai"
             # Strict DAG 下游依赖：media（事件 Pull + UE 成本对账）。
