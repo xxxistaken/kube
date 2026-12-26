@@ -115,7 +115,7 @@ spec:
         # 发布顺序是停旧实例 → 跑迁移 → 起新服务，见 .agents/notes/implemented/feature/
         # 2026-12-09-upgrade-faary-agent-assets-short-base62-key.md。
         - name: migrate
-          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.6
+          image: 783037964060.dkr.ecr.us-east-1.amazonaws.com/faary/agent-assets-migration:0.0.7
           imagePullPolicy: IfNotPresent
           args:
             - -database

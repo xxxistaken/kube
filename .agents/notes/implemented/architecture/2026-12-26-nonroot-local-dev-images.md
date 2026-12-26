@@ -14,8 +14,8 @@ Status: implemented
 2. **给 `agent-worker` 七个 Deployment 与 `agent-assets` 加 Pod 级 `runAsNonRoot: true`**：`agent-worker-activities` / `dispatcher` / `guest` / `worker` / `crontab-dispatcher` / `video-analyse` / `agent-bridge` 与 `agent-assets` 的 Pod 模板 `securityContext` 都加在 `seccompProfile` 之前。Pod 级配置同时覆盖主容器与 activities / agent-assets 的 `migrate` init 容器，不需要在每个容器重复。
 3. **`facilities/site` 与 `gateway-site` 已有 Pod 级 `runAsNonRoot: true`**（`gateway-site.yaml` 与 `site-deployment.yaml` 的注释都说明是第二层护栏），本次不再改动。`cloudflare` 的 `cloudflared` 也早已有，但它不是本地开发镜像。
 4. **范围核对**：本地开发的四个业务镜像仓库（agent-worker / agent-assets / facilities-site / gateway-site）对应的 Pod 共 10 个 Deployment：`agent-worker` 七个、`agent-assets`、`facilities/site`、`gateway-site`；另外还有两个 migration init 镜像（`agent-worker-migration` / `agent-assets-migration`）。本次后这 10 个 Deployment 都有 Pod 级 `runAsNonRoot: true`，init 容器一并覆盖。没有其他本地开发仓库对应的 Kubernetes Pod；`xxx.agent-assets-worker` 是 Cloudflare Worker，不是 Pod；`docker-build` 产出的 account / message / tools 等镜像的 Pod 不在这次四个开发仓库范围内，本次未加 `runAsNonRoot`，其镜像也另属独立的构建来源。
-5. **镜像构建是上线前置**：本次只改 `migration.dockerfile`，没有构建或推送新镜像，也没有改清单里的 migration tag。当前 pin 的 `agent-worker-migration:0.0.11` 与 `agent-assets-migration:0.0.6` 仍是旧的 root 镜像；在重建并更新这两个 tag 之前，apply 新的 Pod 清单会让 init 容器直接启动失败（`container has runAsNonRoot and image will run as root`），这是 `runAsNonRoot` 的预期护栏，不是回归。迁移镜像各自一条版本线，下一次需要在新构建后按 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 的约定更新 pin，并在 `agent-worker` / `agent-assets` 的下一次发布里一起验证。
-6. **文档同步**：README 的 agent-assets / worker / gateway-site 小节与 `PROJECT_STRUCTURE.md` 的 faary 行补充 nonroot 护栏与 migration 镜像的前置说明；本 note 记录决策与核对范围。
+5. **镜像 tag 已同步**：两个 migration Dockerfile 改动后，`migration-0.0.12`（`xxx.agent`）与 `migration-0.0.7`（`xxx.agent-assets`）已构建并推送到 ECR；清单的 init 镜像 pin 与 [`IMAGE_TAG_HISTORY.md`](../../../../IMAGE_TAG_HISTORY.md) 当前版本/更新历史已更新到 `agent-worker-migration:0.0.12` / `agent-assets-migration:0.0.7`。旧 `0.0.11` / `0.0.6` 是 root 镜像，不再被引用；迁移文件与 schema 没有变化，只改变运行身份。
+6. **文档同步**：README 的 agent-assets / worker / gateway-site 小节与 `PROJECT_STRUCTURE.md` 的 faary 行补充 nonroot 护栏；`IMAGE_TAG_HISTORY.md` 记录两个 migration 新 tag；本 note 记录决策与核对范围。
 
 ## Alternatives considered
 
@@ -29,16 +29,16 @@ Status: implemented
 
 - 两个 migration 镜像从此固定以 `uid=65532 gid=65532` 运行；`migrate` 功能不变（已验证 `migrate -version` 与读取 `/migrations` 正常），但任何未来往 `/migrations` 写文件的迁移逻辑都会失败，需要显式改目录权限或挂载可写卷。
 - `agent-worker` 七个 Deployment 与 `agent-assets` 的 Pod 级 `runAsNonRoot: true` 覆盖主容器与 migrate init；未来如果误把某个镜像换成无 `USER` 或 root `USER` 的构建，Pod 会快速失败而不是静默以 root 运行。
-- **上线顺序**：先构建并推送新的 `agent-worker-migration` 与 `agent-assets-migration` 镜像（各自在本机 `docker_build.sh migration <version>`，具体版本按各自 tag 线）；再更新清单 pin 与 `IMAGE_TAG_HISTORY.md`；最后 apply。旧 migration tag 仍在清单里时，任何 apply 都会被 kubelet 的 `runAsNonRoot` 检查拦住。
+- **上线顺序**：两个 migration 新 tag 已构建并推送，清单 pin 与 `IMAGE_TAG_HISTORY.md` 已更新；apply 时 kubelet 会检查迁移镜像的数值 `User=65532:65532`。旧 tag 已不再被清单引用，不要回退到仍是 root 的旧 tag，否则 `runAsNonRoot` 会拦住 init 容器。
 - 本地开发 Pod 的覆盖清单：`agent-worker` 七个、`agent-assets`、`facilities/site`、`gateway-site`；其他业务 Pod 的 `runAsNonRoot` 状态不变（仍未设置），不在本次范围。
-- 未执行任何集群 apply，未创建或修改集群对象，也未构建/推送新镜像。
+- 未执行任何集群 apply，未创建或修改集群对象；两个 migration 新 tag 已由用户构建并推送。
 
 ## Testing
 
 - 在本机用修改后的两个 Dockerfile 各构建一个测试镜像（`agent-worker-migration:unroot-test`、`agent-assets-migration:unroot-test`，未推送）：`docker image inspect` 均显示 `User=65532:65532`；以默认身份运行 `id` 得 `uid=65532 gid=65532`，`/usr/local/bin/migrate -version` 输出 `4.20.1`，`ls /migrations` 可读。
 - `kubectl kustomize namespaces/faary` 渲染成功：9 个 Pod 模板出现 `runAsNonRoot: true`（七个 agent-worker、agent-assets、gateway-site），activities 与 agent-assets 的 init 容器位于同一 Pod securityContext 下；`kubectl kustomize namespaces/facilities` 中 `site` 仍为 1 处 `runAsNonRoot: true`。
-- `git diff --check` 通过；`git status` 只包含本次 manifest 与 note/文档改动，两个源码仓库只有各自 `migration.dockerfile` 的改动。
-- 未对集群执行 diff / apply / dry-run（当前清单 pin 的 migration 镜像仍是 root 旧 tag，无法直接验证 Pod 启动）。
+- `kubectl kustomize namespaces/faary` 渲染出的迁移镜像为 `agent-worker-migration:0.0.12` 与 `agent-assets-migration:0.0.7`，`kubectl apply --dry-run=client` 通过；`IMAGE_TAG_HISTORY.md` 当前版本行、更新历史与清单一致，`git diff --check` 通过。
+- 未对集群执行 diff / apply，未创建或修改集群对象；新 tag 的镜像内容（`User=65532:65532`）由上述本地测试验证，ECR 推送由用户完成。
 
 ## Related
 
