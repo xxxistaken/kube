@@ -90,5 +90,6 @@ agent 运行时需要把 Markdown 报告/计划与外部链接作为可长期引
 - [agent-worker 0.0.59 升级 note](2026-12-22-upgrade-faary-agent-worker-0.0.59.md)：worker 0.0.59 起经 activities 的 `put_agent_asset` 调用 `PutAgentAsset`（入站媒体与视频关键帧转存）。
 - [headless Service note](../architecture/2026-12-01-add-faary-headless-services.md)：headless 的通用规则与调用方切换方式。
 - [`agent-worker` 部署 note](2026-11-30-add-faary-agent-worker-deployments.md)：迁移 init 的写法来源。
+ - [nonroot note](../architecture/2026-12-26-nonroot-local-dev-images.md)：2026-12-26 起 migration 镜像加 `USER 65532:65532`、agent-assets 的 Pod 加 `runAsNonRoot: true`。
 - [`namespaces/faary/agent-assets.yaml`](../../../../namespaces/faary/agent-assets.yaml)：清单原文。
 - NetworkPolicy 已全部移除（2026-12-08）：[remove NetworkPolicy note](../simplification/2026-12-08-remove-networkpolicies.md)。

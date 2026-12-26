@@ -46,6 +46,8 @@ spec:
       # 与其它有 agent 逻辑的 worker 一样用 10 分钟（应用侧 graceful_shutdown_timeout 为 8 分钟）。
       terminationGracePeriodSeconds: 600
       securityContext:
+        # 镜像以 nonroot 运行；这里再兜一层，镜像若被换回 root 会直接起不来。
+        runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:

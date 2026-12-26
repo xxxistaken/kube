@@ -138,3 +138,7 @@ Status: implemented
 - dispatcher / guest / worker 的 `terminationGracePeriodSeconds: 600` 只影响删除 Pod 的路径（滚动更新、节点 drain、`kubectl delete pod`）：有任务在跑时最多等 10 分钟。应用侧不处理 SIGTERM 时，这 10 分钟只是延迟 SIGKILL，任务照样会断。
 - 0.0.50 起六个 Temporal worker 的 CLI 必填两个存储桶参数（`AGENT_BACKUP_BUCKET` / `VIDEO_ANALYSE_BUCKET`），缺任一个启动即退出；`read_config` 读取的是启动时快照，改 `USE_FACILITIES` 或桶配置需重启进程。workflow 命令序列改变（`read_env` → `read_config`、storage activity 输入带必填 `bucket`、视频分析 stage 拆成 restore / compute / publish），发布前需 drain / terminate 在途 `dispatch-{uid}` / `guest-{identity_id}` / `subtask-*` / `video-analyse`，见 [0.0.50 note](2026-12-21-upgrade-faary-agent-worker-0.0.50.md)。
 - 2026-12-08 的 0.0.20 / 0.0.4 变更尚未 apply：集群里仍是 `agent-worker:0.0.19` 与 `agent-worker-migration:0.0.3`，`agent-worker-sub-task-demo` 也还在。删除清单条目不会删除集群对象，`--list-prune` 只会把它列为候选，仍需人执行 `kubectl -n faary delete deploy agent-worker-sub-task-demo`；`--list-prune` 不改变“从不自动删除”的行为。
+
+## Related
+
+ - [nonroot note](../architecture/2026-12-26-nonroot-local-dev-images.md)：2026-12-26 起 migration 镜像加 `USER 65532:65532`，七个 agent-worker Deployment 的 Pod 模板加 `runAsNonRoot: true`。

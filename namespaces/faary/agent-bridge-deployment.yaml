@@ -54,6 +54,8 @@ spec:
     spec:
       serviceAccountName: agent-worker
       securityContext:
+        # 镜像以 nonroot 运行；这里再兜一层，镜像若被换回 root 会直接起不来。
+        runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:
